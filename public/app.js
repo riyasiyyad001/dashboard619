@@ -7570,6 +7570,7 @@ function saveDailyExpense() {
 
     const logModal = document.getElementById('dailyExpenseLogModal');
     if (logModal && !logModal.classList.contains('hidden')) {
+        populateLogParticularDropdown();
         renderDailyExpensesLogTable();
     }
 }
@@ -7592,6 +7593,7 @@ function deleteDailyExpense(id) {
             saveDatabase();
             renderBudgetsAndGoals();
             if (!document.getElementById('dailyExpenseLogModal').classList.contains('hidden')) {
+                populateLogParticularDropdown();
                 renderDailyExpensesLogTable();
             }
         }
@@ -7602,6 +7604,93 @@ let logFilterMode = 'all';
 let logFilterMonth = new Date().toLocaleString('default', { month: 'long' });
 let logFilterYear = new Date().getFullYear().toString();
 let activeLogCurrency = 'ALL';
+let selectedLogParticular = 'ALL';
+let logParticularSearchTerm = '';
+
+function populateLogParticularDropdown() {
+    const select = document.getElementById('logParticularFilterSelect');
+    if (!select) return;
+
+    let exps = (db.dailyExpenses || []);
+    if (activeLogCurrency && activeLogCurrency !== 'ALL') {
+        exps = exps.filter(e => (e.currency || 'INR') === activeLogCurrency);
+    }
+
+    const countMap = {};
+    exps.forEach(e => {
+        const p = (e.particulars || e.item || 'Expense').trim();
+        if (p) {
+            countMap[p] = (countMap[p] || 0) + 1;
+        }
+    });
+
+    const uniqueParticulars = Object.keys(countMap).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+    if (selectedLogParticular !== 'ALL' && !countMap[selectedLogParticular]) {
+        const found = uniqueParticulars.find(p => p.toLowerCase() === selectedLogParticular.toLowerCase());
+        if (found) {
+            selectedLogParticular = found;
+        } else {
+            selectedLogParticular = 'ALL';
+        }
+    }
+
+    let optionsHtml = `<option value="ALL" class="bg-surface-900 text-white">All Particulars (${exps.length})</option>`;
+    uniqueParticulars.forEach(p => {
+        const isSel = (selectedLogParticular.toLowerCase() === p.toLowerCase());
+        optionsHtml += `<option value="${escapeHtml(p)}" class="bg-surface-900 text-white" ${isSel ? 'selected' : ''}>${escapeHtml(p)} (${countMap[p]})</option>`;
+    });
+
+    select.innerHTML = optionsHtml;
+    select.value = selectedLogParticular;
+}
+window.populateLogParticularDropdown = populateLogParticularDropdown;
+
+function setLogParticularFilter(value) {
+    selectedLogParticular = value || 'ALL';
+    const select = document.getElementById('logParticularFilterSelect');
+    if (select && select.value !== selectedLogParticular) {
+        select.value = selectedLogParticular;
+    }
+    const searchInput = document.getElementById('logParticularSearchInput');
+    const clearBtn = document.getElementById('clearLogParticularSearchBtn');
+    if (searchInput && value !== 'ALL') {
+        searchInput.value = '';
+        logParticularSearchTerm = '';
+        if (clearBtn) clearBtn.classList.add('hidden');
+    }
+    renderDailyExpensesLogTable();
+}
+window.setLogParticularFilter = setLogParticularFilter;
+
+function handleLogParticularSearch(val) {
+    logParticularSearchTerm = (val || '').trim();
+    const clearBtn = document.getElementById('clearLogParticularSearchBtn');
+    if (clearBtn) {
+        if (logParticularSearchTerm) clearBtn.classList.remove('hidden');
+        else clearBtn.classList.add('hidden');
+    }
+    if (logParticularSearchTerm) {
+        selectedLogParticular = 'ALL';
+        const select = document.getElementById('logParticularFilterSelect');
+        if (select) select.value = 'ALL';
+    }
+    renderDailyExpensesLogTable();
+}
+window.handleLogParticularSearch = handleLogParticularSearch;
+
+function clearLogParticularFilter() {
+    selectedLogParticular = 'ALL';
+    logParticularSearchTerm = '';
+    const select = document.getElementById('logParticularFilterSelect');
+    if (select) select.value = 'ALL';
+    const searchInput = document.getElementById('logParticularSearchInput');
+    if (searchInput) searchInput.value = '';
+    const clearBtn = document.getElementById('clearLogParticularSearchBtn');
+    if (clearBtn) clearBtn.classList.add('hidden');
+    renderDailyExpensesLogTable();
+}
+window.clearLogParticularFilter = clearLogParticularFilter;
 
 function setLogViewFilter(mode) {
     logFilterMode = mode;
@@ -7655,9 +7744,23 @@ window.updateLogFilters = updateLogFilters;
 
 function openDailyExpenseLogModal(currency = 'ALL') {
     activeLogCurrency = currency;
+    selectedLogParticular = 'ALL';
+    logParticularSearchTerm = '';
+
+    const searchInput = document.getElementById('logParticularSearchInput');
+    if (searchInput) searchInput.value = '';
+    const clearBtn = document.getElementById('clearLogParticularSearchBtn');
+    if (clearBtn) clearBtn.classList.add('hidden');
+
     const titleEl = document.getElementById('dailyExpenseLogModalTitle');
     if (titleEl) {
-        titleEl.innerHTML = `<i class="fa-solid fa-list-check text-brand-500"></i> ${currency !== 'ALL' ? currency + ' ' : ''}Daily Outflows Log`;
+        if (currency === 'QAR') {
+            titleEl.innerHTML = `<i class="fa-solid fa-coins text-rose-400"></i> Qatar (QAR) Daily Outflows Log`;
+        } else if (currency === 'INR') {
+            titleEl.innerHTML = `<i class="fa-solid fa-indian-rupee-sign text-accent-cyan"></i> India (INR) Daily Outflows Log`;
+        } else {
+            titleEl.innerHTML = `<i class="fa-solid fa-list-check text-brand-500"></i> Daily Expenses Log`;
+        }
     }
     
     const yearEl = document.getElementById('logYearSelect');
@@ -7665,6 +7768,7 @@ function openDailyExpenseLogModal(currency = 'ALL') {
     if (yearEl) yearEl.value = logFilterYear;
     if (monthEl) monthEl.value = logFilterMonth;
     
+    populateLogParticularDropdown();
     setLogViewFilter(logFilterMode || 'all');
     openModal('dailyExpenseLogModal');
 }
@@ -7672,6 +7776,7 @@ window.openDailyExpenseLogModal = openDailyExpenseLogModal;
 
 function renderDailyExpensesLogTable() {
     const body = document.getElementById('dailyExpensesTableBody');
+    const tfoot = document.getElementById('dailyExpensesTableFoot');
     if (!body) return;
     body.innerHTML = '';
 
@@ -7710,6 +7815,101 @@ function renderDailyExpensesLogTable() {
         });
     }
 
+    // Filter by Particulars Dropdown
+    if (selectedLogParticular && selectedLogParticular !== 'ALL') {
+        list = list.filter(e => {
+            const p = (e.particulars || e.item || 'Expense').trim().toLowerCase();
+            return p === selectedLogParticular.toLowerCase();
+        });
+    }
+
+    // Filter by Particulars Search Term
+    if (logParticularSearchTerm) {
+        const term = logParticularSearchTerm.toLowerCase();
+        list = list.filter(e => {
+            const p = (e.particulars || e.item || 'Expense').toLowerCase();
+            const cat = (e.category || '').toLowerCase();
+            return p.includes(term) || cat.includes(term);
+        });
+    }
+
+    // Calculate totals for currently filtered list
+    let totalQAR = 0;
+    let totalINR = 0;
+    list.forEach(exp => {
+        const amt = parseFloat(exp.amount) || 0;
+        const curr = (exp.currency || 'INR').toUpperCase();
+        if (curr === 'QAR') totalQAR += amt;
+        else totalINR += amt;
+    });
+
+    // Formatted Total Display
+    let formattedTotal = '';
+    const totalColorClass = activeLogCurrency === 'QAR' ? 'text-rose-400' : (activeLogCurrency === 'INR' ? 'text-accent-cyan' : 'text-brand-400');
+    
+    if (activeLogCurrency === 'QAR') {
+        formattedTotal = `QR ${totalQAR.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+    } else if (activeLogCurrency === 'INR') {
+        formattedTotal = `₹${totalINR.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+    } else {
+        if (totalQAR > 0 && totalINR > 0) {
+            formattedTotal = `QR ${totalQAR.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})} &nbsp;<span class="text-slate-500 font-normal">|</span>&nbsp; ₹${totalINR.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        } else if (totalQAR > 0) {
+            formattedTotal = `QR ${totalQAR.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        } else {
+            formattedTotal = `₹${totalINR.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        }
+    }
+
+    const count = list.length;
+    const countStr = `${count} ${count === 1 ? 'entry' : 'entries'}`;
+
+    let totalLabel = '';
+    let summaryTitle = '';
+    let summarySubtitle = '';
+
+    if (selectedLogParticular && selectedLogParticular !== 'ALL') {
+        totalLabel = `Total for "${selectedLogParticular}" (${countStr}):`;
+        summaryTitle = `Total for "${escapeHtml(selectedLogParticular)}"`;
+        summarySubtitle = `${countStr} recorded for this item`;
+    } else if (logParticularSearchTerm) {
+        totalLabel = `Total matching "${logParticularSearchTerm}" (${countStr}):`;
+        summaryTitle = `Total for Search: "${escapeHtml(logParticularSearchTerm)}"`;
+        summarySubtitle = `${countStr} matching records found`;
+    } else {
+        const periodLabel = logFilterMode === 'monthly' ? `${logFilterMonth} ${logFilterYear}` : (logFilterMode === 'yearly' ? `${logFilterYear}` : 'All Time');
+        totalLabel = `Total (${countStr}) [${periodLabel}]:`;
+        summaryTitle = `Total Outflows (${activeLogCurrency === 'QAR' ? 'Qatar QAR' : activeLogCurrency === 'INR' ? 'India INR' : 'All Currencies'})`;
+        summarySubtitle = `${countStr} in ${periodLabel}`;
+    }
+
+    // Update bottom summary bar
+    const summaryTitleEl = document.getElementById('logBottomSummaryTitle');
+    const summarySubEl = document.getElementById('logBottomSummarySubtitle');
+    const summaryTotalEl = document.getElementById('logBottomTotalDisplay');
+    if (summaryTitleEl) summaryTitleEl.innerHTML = summaryTitle;
+    if (summarySubEl) summarySubEl.textContent = summarySubtitle;
+    if (summaryTotalEl) {
+        summaryTotalEl.className = `text-lg sm:text-2xl font-bold font-mono ${totalColorClass}`;
+        summaryTotalEl.innerHTML = formattedTotal;
+    }
+
+    // Update table tfoot
+    if (tfoot) {
+        tfoot.innerHTML = `
+            <tr class="bg-surface-900/95 border-t-2 border-surface-700/80">
+                <td colspan="4" class="py-3.5 px-4 text-right text-xs uppercase tracking-wider text-slate-300">
+                    <i class="fa-solid fa-calculator mr-2 ${totalColorClass}"></i>
+                    <span>${escapeHtml(totalLabel)}</span>
+                </td>
+                <td class="py-3.5 px-4 text-right font-mono font-bold text-sm sm:text-base ${totalColorClass}">
+                    ${formattedTotal}
+                </td>
+                <td class="py-3.5 px-4"></td>
+            </tr>
+        `;
+    }
+
     if (list.length === 0) {
         body.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-500 font-light"><i class="fa-solid fa-receipt text-2xl mb-2 block opacity-40"></i> No expense records found for this selection.</td></tr>`;
         return;
@@ -7741,7 +7941,7 @@ function renderDailyExpensesLogTable() {
             <td class="py-px px-1"><div class="px-3 py-2 border border-slate-500/25 rounded-xl font-mono text-xs text-slate-400 flex items-center h-full bg-surface-900/20 group-hover:bg-surface-800/50 transition-colors">${exp.date || '-'}</div></td>
             <td class="py-px px-1"><div class="px-3 py-2 border border-slate-500/25 rounded-xl flex items-center justify-center h-full bg-surface-900/20 group-hover:bg-surface-800/50 transition-colors">${currBadge}</div></td>
             <td class="py-px px-1"><div class="px-3 py-2 border border-slate-500/25 rounded-xl text-slate-200 font-display font-medium tracking-normal flex items-center h-full bg-surface-900/20 group-hover:bg-surface-800/50 transition-colors">${exp.category || 'General'}</div></td>
-            <td class="py-px px-1"><div class="px-3 py-2 border border-slate-500/25 rounded-xl text-white font-medium flex items-center h-full bg-surface-900/20 group-hover:bg-surface-800/50 transition-colors min-w-[200px]">${particularText}</div></td>
+            <td class="py-px px-1"><div class="px-3 py-2 border border-slate-500/25 rounded-xl text-white font-medium flex items-center h-full bg-surface-900/20 group-hover:bg-surface-800/50 transition-colors min-w-[200px] cursor-pointer hover:text-brand-400" onclick="setLogParticularFilter('${escapeHtml(particularText).replace(/'/g, "\\'")}')" title="Filter by this particular">${escapeHtml(particularText)}</div></td>
             <td class="py-px px-1"><div class="px-3 py-2 border border-slate-500/25 rounded-xl text-right font-mono font-normal text-slate-200 flex items-center justify-end h-full bg-surface-900/20 group-hover:bg-surface-800/50 transition-colors">${curr === 'QAR' ? 'QR ' : '₹'}${amt.toLocaleString('en-IN', {minimumFractionDigits: 2})}</div></td>
             <td class="py-px px-1"><div class="px-3 py-2 border border-slate-500/25 rounded-xl flex items-center justify-center h-full bg-surface-900/20 group-hover:bg-surface-800/50 transition-colors">
                 <div class="flex items-center justify-center gap-3 opacity-0 group-hover:opacity-100 transition-opacity w-full">
@@ -7771,6 +7971,7 @@ function deleteDailyExpenseFromLog(id) {
             db.dailyExpenses = db.dailyExpenses.filter(x => x.id !== id);
             saveDatabase();
             renderBudgetsAndGoals();
+            populateLogParticularDropdown();
             renderDailyExpensesLogTable();
         }
     });
