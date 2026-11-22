@@ -1843,25 +1843,6 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
-function deleteHomePrinciple(index) {
-    if (!db.profile || !Array.isArray(db.profile.principles)) return;
-    const removedText = db.profile.principles[index];
-    if (typeof recordDeletion === 'function' && removedText) {
-        recordDeletion({
-            type: 'homePrinciple',
-            label: `Principle: "${removedText}"`,
-            data: removedText,
-            originalIndex: index
-        });
-    }
-    db.profile.principles.splice(index, 1);
-    if (db.profile.principles.length === 0) {
-        db.profile.principles = ['Set a highest goal'];
-    }
-    saveDatabase();
-    renderHomeProfile();
-}
-
 function saveHomeAddress() {
     const addrEl = document.getElementById('homeAddressContent');
     if (addrEl) db.profile.address = addrEl.innerText;
