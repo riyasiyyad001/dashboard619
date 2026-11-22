@@ -21,7 +21,7 @@ const chartGridOptions = {
 let navPages = [
     { id: 'home', title: 'Home', icon: 'fa-house', color: 'text-brand-500' },
     { id: 'assets', title: 'Portfolio', icon: 'fa-building-columns', color: 'text-accent-blue' },
-    { id: 'india-ops', title: 'Equities', icon: 'fa-chart-pie', color: 'text-accent-cyan' },
+    { id: 'india-ops', title: 'EQ LEDGER', icon: 'fa-chart-pie', color: 'text-accent-cyan' },
     { id: 'budget', title: 'Budgets', icon: 'fa-scale-balanced', color: 'text-rose-400' },
     { id: 'goals', title: 'Milestones', icon: 'fa-bullseye', color: 'text-brand-500' },
     { id: 'documents', title: 'Documents', icon: 'fa-folder-open', color: 'text-emerald-400' },
@@ -384,6 +384,9 @@ function sanitizeDatabase(data) {
     if (!Array.isArray(data.vault.captures)) data.vault.captures = [];
     if (!data.bgConfig || typeof data.bgConfig !== 'object') data.bgConfig = { opacity: 0.2, solidColor: '#0f172a', imgUrl: '' };
     if (!data.navCustomTitles || typeof data.navCustomTitles !== 'object') data.navCustomTitles = {};
+    if (typeof data.navCustomTitles['india-ops'] === 'string' && data.navCustomTitles['india-ops'].trim().toLowerCase() === 'equities') {
+        data.navCustomTitles['india-ops'] = 'EQ LEDGER';
+    }
     if (!Array.isArray(data.credentials)) data.credentials = [];
     if (!data.credentialVault || typeof data.credentialVault !== 'object') {
         data.credentialVault = {
@@ -654,6 +657,9 @@ window.onload = async function() {
 
     // Restore custom navigation titles if saved
     if (db.navCustomTitles) {
+        if (typeof db.navCustomTitles['india-ops'] === 'string' && db.navCustomTitles['india-ops'].trim().toLowerCase() === 'equities') {
+            db.navCustomTitles['india-ops'] = 'EQ LEDGER';
+        }
         navPages.forEach(p => {
             if (db.navCustomTitles[p.id]) {
                 p.title = db.navCustomTitles[p.id];
