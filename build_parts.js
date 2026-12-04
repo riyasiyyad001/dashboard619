@@ -16,7 +16,8 @@ const jsParts = [
     'src/parts/script4.js',
     'src/parts/script5.js',
     'src/parts/script6.js',
-    'src/parts/script7.js'
+    'src/parts/script7.js',
+    'src/parts/script8.js'
 ];
 
 function build() {

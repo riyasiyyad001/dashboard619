@@ -56,7 +56,14 @@ let db = {
     indiaOps: {
         shareMarket: [],
         ventures: [],
-        othersEntries: []
+        othersEntries: [],
+        transportation: {
+            partners: [],
+            capitalEntries: [],
+            trips: [],
+            vehicleExpenses: [],
+            vehicleCapitals: []
+        }
     },
     budget: {
         QAR: [],
@@ -170,6 +177,14 @@ function sanitizeDatabase(data) {
     if (!Array.isArray(data.indiaOps.shareMarket)) data.indiaOps.shareMarket = [];
     if (!Array.isArray(data.indiaOps.ventures)) data.indiaOps.ventures = [];
     if (!Array.isArray(data.indiaOps.othersEntries)) data.indiaOps.othersEntries = [];
+    if (!data.indiaOps.transportation || typeof data.indiaOps.transportation !== 'object') {
+        data.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [], vehicleExpenses: [], vehicleCapitals: [] };
+    }
+    if (!Array.isArray(data.indiaOps.transportation.partners)) data.indiaOps.transportation.partners = [];
+    if (!Array.isArray(data.indiaOps.transportation.capitalEntries)) data.indiaOps.transportation.capitalEntries = [];
+    if (!Array.isArray(data.indiaOps.transportation.trips)) data.indiaOps.transportation.trips = [];
+    if (!Array.isArray(data.indiaOps.transportation.vehicleExpenses)) data.indiaOps.transportation.vehicleExpenses = [];
+    if (!Array.isArray(data.indiaOps.transportation.vehicleCapitals)) data.indiaOps.transportation.vehicleCapitals = [];
 
     if (!data.budget || typeof data.budget !== 'object') data.budget = { QAR: [], INR: [] };
     if (!Array.isArray(data.budget.QAR)) data.budget.QAR = [];
@@ -917,7 +932,10 @@ function setEquitiesFilter(mode, noRender = false) {
         }
     }
 
-    if (!noRender) renderShareMarketTable();
+    if (!noRender) {
+        renderShareMarketTable();
+        if (typeof syncTransportFilterFromEquities === 'function') syncTransportFilterFromEquities();
+    }
 }
 
 window.updateEquitiesFilters = function() {
@@ -992,6 +1010,10 @@ function switchEqSubTab(tabKey) {
         if (target) target.classList.remove('hidden');
         window.currentEqSegment = tabKey;
         if (typeof renderShareMarketTable === 'function') renderShareMarketTable();
+    } else if (tabKey === 'transportation') {
+        const target = document.getElementById('eqSubView-transportation');
+        if (target) target.classList.remove('hidden');
+        if (typeof renderTransportationView === 'function') renderTransportationView();
     } else if (tabKey === 'others') {
         const target = document.getElementById('eqSubView-others');
         if (target) target.classList.remove('hidden');
@@ -1007,6 +1029,7 @@ function switchEqSubTab(tabKey) {
         futures: { id: 'btnEqSubFutures', icon: 'fa-arrow-trend-up', label: 'Futures' },
         mcx: { id: 'btnEqSubMcx', icon: 'fa-coins', label: 'MCX' },
         equity: { id: 'btnEqSubEquity', icon: 'fa-cubes', label: 'Equity' },
+        transportation: { id: 'btnEqSubTransportation', icon: 'fa-truck-fast', label: 'Transportation' },
         others: { id: 'btnEqSubOthers', icon: 'fa-layer-group', label: 'Others' },
         analysis: { id: 'btnEqSubAnalysis', icon: 'fa-chart-pie', label: 'Analysis' }
     };
@@ -1685,6 +1708,61 @@ function undoLastDelete() {
                     db.indiaOps.othersEntries.splice(item.originalIndex, 0, item.data);
                 } else {
                     db.indiaOps.othersEntries.push(item.data);
+                }
+                restored = true;
+                break;
+            case 'transportPartner':
+                if (!db.indiaOps) db.indiaOps = {};
+                if (!db.indiaOps.transportation) db.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [] };
+                if (!db.indiaOps.transportation.partners) db.indiaOps.transportation.partners = [];
+                if (typeof item.originalIndex === 'number' && item.originalIndex >= 0 && item.originalIndex <= db.indiaOps.transportation.partners.length) {
+                    db.indiaOps.transportation.partners.splice(item.originalIndex, 0, item.data);
+                } else {
+                    db.indiaOps.transportation.partners.push(item.data);
+                }
+                restored = true;
+                break;
+            case 'transportCapital':
+                if (!db.indiaOps) db.indiaOps = {};
+                if (!db.indiaOps.transportation) db.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [] };
+                if (!db.indiaOps.transportation.capitalEntries) db.indiaOps.transportation.capitalEntries = [];
+                if (typeof item.originalIndex === 'number' && item.originalIndex >= 0 && item.originalIndex <= db.indiaOps.transportation.capitalEntries.length) {
+                    db.indiaOps.transportation.capitalEntries.splice(item.originalIndex, 0, item.data);
+                } else {
+                    db.indiaOps.transportation.capitalEntries.push(item.data);
+                }
+                restored = true;
+                break;
+            case 'transportTrip':
+                if (!db.indiaOps) db.indiaOps = {};
+                if (!db.indiaOps.transportation) db.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [], vehicleExpenses: [] };
+                if (!db.indiaOps.transportation.trips) db.indiaOps.transportation.trips = [];
+                if (typeof item.originalIndex === 'number' && item.originalIndex >= 0 && item.originalIndex <= db.indiaOps.transportation.trips.length) {
+                    db.indiaOps.transportation.trips.splice(item.originalIndex, 0, item.data);
+                } else {
+                    db.indiaOps.transportation.trips.push(item.data);
+                }
+                restored = true;
+                break;
+            case 'transportVehicleExpense':
+                if (!db.indiaOps) db.indiaOps = {};
+                if (!db.indiaOps.transportation) db.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [], vehicleExpenses: [], vehicleCapitals: [] };
+                if (!db.indiaOps.transportation.vehicleExpenses) db.indiaOps.transportation.vehicleExpenses = [];
+                if (typeof item.originalIndex === 'number' && item.originalIndex >= 0 && item.originalIndex <= db.indiaOps.transportation.vehicleExpenses.length) {
+                    db.indiaOps.transportation.vehicleExpenses.splice(item.originalIndex, 0, item.data);
+                } else {
+                    db.indiaOps.transportation.vehicleExpenses.push(item.data);
+                }
+                restored = true;
+                break;
+            case 'transportVehicleCapital':
+                if (!db.indiaOps) db.indiaOps = {};
+                if (!db.indiaOps.transportation) db.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [], vehicleExpenses: [], vehicleCapitals: [] };
+                if (!db.indiaOps.transportation.vehicleCapitals) db.indiaOps.transportation.vehicleCapitals = [];
+                if (typeof item.originalIndex === 'number' && item.originalIndex >= 0 && item.originalIndex <= db.indiaOps.transportation.vehicleCapitals.length) {
+                    db.indiaOps.transportation.vehicleCapitals.splice(item.originalIndex, 0, item.data);
+                } else {
+                    db.indiaOps.transportation.vehicleCapitals.push(item.data);
                 }
                 restored = true;
                 break;

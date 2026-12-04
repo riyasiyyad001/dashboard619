@@ -159,6 +159,9 @@ function renderIndiaOperations() {
     if (typeof renderTradingAnalysis === 'function') {
         renderTradingAnalysis();
     }
+    if (typeof renderTransportationView === 'function') {
+        renderTransportationView();
+    }
 }
 
 function renderOthersTable() {

@@ -3888,6 +3888,14 @@ function exportToExcel() {
     const wsOthers = XLSX.utils.json_to_sheet(db.indiaOps.othersEntries || []);
     XLSX.utils.book_append_sheet(wb, wsOthers, "Miscellaneous_Ledger");
 
+    // Export Transportation
+    const trData = (db.indiaOps && db.indiaOps.transportation) || { partners: [], capitalEntries: [], trips: [], vehicleExpenses: [], vehicleCapitals: [] };
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(trData.partners || []), "Transport_Partners");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(trData.capitalEntries || []), "Transport_Capital");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(trData.trips || []), "Transport_Trips");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(trData.vehicleExpenses || []), "Transport_Vehicle_Expenses");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(trData.vehicleCapitals || []), "Transport_Vehicle_Capitals");
+
     // Export Budgets
     const wsBudgetQAR = XLSX.utils.json_to_sheet(db.budget.QAR || []);
     XLSX.utils.book_append_sheet(wb, wsBudgetQAR, "Budget_QAR");
@@ -3926,6 +3934,15 @@ function importFromExcel(e) {
         if (wb.Sheets["Miscellaneous_Ledger"]) {
             if (!db.indiaOps) db.indiaOps = {};
             db.indiaOps.othersEntries = XLSX.utils.sheet_to_json(wb.Sheets["Miscellaneous_Ledger"]);
+        }
+        if (wb.Sheets["Transport_Partners"] || wb.Sheets["Transport_Capital"] || wb.Sheets["Transport_Trips"] || wb.Sheets["Transport_Vehicle_Expenses"] || wb.Sheets["Transport_Vehicle_Capitals"]) {
+            if (!db.indiaOps) db.indiaOps = {};
+            if (!db.indiaOps.transportation) db.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [], vehicleExpenses: [], vehicleCapitals: [] };
+            if (wb.Sheets["Transport_Partners"]) db.indiaOps.transportation.partners = XLSX.utils.sheet_to_json(wb.Sheets["Transport_Partners"]);
+            if (wb.Sheets["Transport_Capital"]) db.indiaOps.transportation.capitalEntries = XLSX.utils.sheet_to_json(wb.Sheets["Transport_Capital"]);
+            if (wb.Sheets["Transport_Trips"]) db.indiaOps.transportation.trips = XLSX.utils.sheet_to_json(wb.Sheets["Transport_Trips"]);
+            if (wb.Sheets["Transport_Vehicle_Expenses"]) db.indiaOps.transportation.vehicleExpenses = XLSX.utils.sheet_to_json(wb.Sheets["Transport_Vehicle_Expenses"]);
+            if (wb.Sheets["Transport_Vehicle_Capitals"]) db.indiaOps.transportation.vehicleCapitals = XLSX.utils.sheet_to_json(wb.Sheets["Transport_Vehicle_Capitals"]);
         }
         if (wb.Sheets["Budget_QAR"]) {
             if (!db.budget) db.budget = {};
@@ -4042,6 +4059,7 @@ function confirmClearAllData(section = null) {
                 db.indiaOps.shareMarket = [];
                 db.indiaOps.ventures = [];
                 db.indiaOps.othersEntries = [];
+                db.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [], vehicleExpenses: [], vehicleCapitals: [] };
             }
         };
     } else if (targetPage === 'budget' || targetPage === 'budgets') {
@@ -4103,6 +4121,7 @@ function confirmClearAllData(section = null) {
                 db.indiaOps.shareMarket = [];
                 db.indiaOps.ventures = [];
                 db.indiaOps.othersEntries = [];
+                db.indiaOps.transportation = { partners: [], capitalEntries: [], trips: [], vehicleExpenses: [], vehicleCapitals: [] };
             }
             db.budget = { INR: [], QAR: [] };
             db.dailyExpenses = [];
