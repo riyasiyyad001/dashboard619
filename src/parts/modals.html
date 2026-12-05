@@ -2853,9 +2853,15 @@
                         </select>
                     </div>
                 </div>
-                <div>
-                    <label class="block mb-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-400">Particulars / Description</label>
-                    <input type="text" id="trCapParticularsInput" class="w-full p-3 rounded-xl border border-surface-700 bg-surface-900 text-white focus:border-accent-blue focus:outline-none">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block mb-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-400">Particulars / Description</label>
+                        <input type="text" id="trCapParticularsInput" class="w-full p-3 rounded-xl border border-surface-700 bg-surface-900 text-white focus:border-accent-blue focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block mb-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-400">Vehicle No (Optional)</label>
+                        <input type="text" id="trCapVehicleInput" list="trVehicleDatalist" class="w-full p-3 rounded-xl border border-surface-700 bg-surface-900 text-white font-mono uppercase focus:border-accent-blue focus:outline-none">
+                    </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>

@@ -314,7 +314,7 @@ function syncTransportFilterFromEquities() {
 window.syncTransportFilterFromEquities = syncTransportFilterFromEquities;
 
 function switchTransportInnerTab(tabKey) {
-    const validTabs = ['trips', 'reports', 'capital', 'analysis'];
+    const validTabs = ['trips', 'expenses', 'reports', 'capital', 'partnership', 'analysis'];
     trInnerActiveTab = validTabs.includes(tabKey) ? tabKey : 'trips';
     validTabs.forEach(s => {
         const el = document.getElementById(`trSection-${s}`);
@@ -327,10 +327,12 @@ function switchTransportInnerTab(tabKey) {
     });
 
     const map = {
-        trips: { id: 'btnTrInnerTrips', icon: 'fa-truck-moving', label: 'Trip Summary' },
-        reports: { id: 'btnTrInnerReports', icon: 'fa-file-invoice-dollar', label: 'Reports' },
-        capital: { id: 'btnTrInnerCapital', icon: 'fa-handshake', label: 'Capital & Partnership' },
-        analysis: { id: 'btnTrInnerAnalysis', icon: 'fa-chart-line', label: 'Analysis & Fleet Metrics' }
+        trips: { id: 'btnTrInnerTrips' },
+        expenses: { id: 'btnTrInnerExpenses' },
+        reports: { id: 'btnTrInnerReports' },
+        capital: { id: 'btnTrInnerCapital' },
+        partnership: { id: 'btnTrInnerPartnership' },
+        analysis: { id: 'btnTrInnerAnalysis' }
     };
 
     Object.keys(map).forEach(k => {
@@ -343,8 +345,12 @@ function switchTransportInnerTab(tabKey) {
         }
     });
 
-    if (trInnerActiveTab === 'reports') {
+    if (trInnerActiveTab === 'expenses' || trInnerActiveTab === 'reports') {
         renderTransportationReports();
+    } else if (trInnerActiveTab === 'capital') {
+        renderTransportationCapital();
+    } else if (trInnerActiveTab === 'partnership') {
+        renderTransportationPartners();
     } else if (trInnerActiveTab === 'analysis') {
         renderTransportationAnalysis();
     }
@@ -510,6 +516,7 @@ function openTransportCapitalModal(id = null) {
     const typeEl = document.getElementById('trCapTypeInput');
     const catEl = document.getElementById('trCapCategoryInput');
     const partEl = document.getElementById('trCapParticularsInput');
+    const vehEl = document.getElementById('trCapVehicleInput');
     const amtEl = document.getElementById('trCapAmountInput');
     const modeEl = document.getElementById('trCapPaymentModeInput');
     const notesEl = document.getElementById('trCapNotesInput');
@@ -527,6 +534,7 @@ function openTransportCapitalModal(id = null) {
         populateTrCapPartnerSelect(item.partnerName || 'Business Joint Account');
         if (catEl) catEl.value = item.category || 'Initial Startup Capital';
         if (partEl) partEl.value = item.particulars || '';
+        if (vehEl) vehEl.value = item.vehicleNo || '';
         if (amtEl) amtEl.value = item.amount !== undefined ? item.amount : '';
         if (modeEl) modeEl.value = item.paymentMode || 'Bank Transfer';
         if (notesEl) notesEl.value = item.notes || '';
@@ -541,6 +549,7 @@ function openTransportCapitalModal(id = null) {
         populateTrCapPartnerSelect(tr.partners.length > 0 ? tr.partners[0].name : 'Business Joint Account');
         if (catEl) catEl.value = 'Initial Startup Capital';
         if (partEl) partEl.value = '';
+        if (vehEl) vehEl.value = '';
         if (amtEl) amtEl.value = '';
         if (modeEl) modeEl.value = 'Bank Transfer';
         if (notesEl) notesEl.value = '';
@@ -559,6 +568,7 @@ function saveTransportCapital() {
     const partnerObj = tr.partners.find(p => p.name === partnerName);
     const category = document.getElementById('trCapCategoryInput')?.value || 'Initial Startup Capital';
     const particulars = (document.getElementById('trCapParticularsInput')?.value || '').trim() || category;
+    const vehicleNo = (document.getElementById('trCapVehicleInput')?.value || '').trim().toUpperCase();
     const amount = parseFloat(document.getElementById('trCapAmountInput')?.value) || 0;
     const paymentMode = document.getElementById('trCapPaymentModeInput')?.value || 'Bank Transfer';
     const notes = (document.getElementById('trCapNotesInput')?.value || '').trim();
@@ -579,6 +589,7 @@ function saveTransportCapital() {
                 partnerName,
                 category,
                 particulars,
+                vehicleNo,
                 amount,
                 paymentMode,
                 notes,
@@ -595,6 +606,7 @@ function saveTransportCapital() {
             partnerName,
             category,
             particulars,
+            vehicleNo,
             amount,
             paymentMode,
             notes,
@@ -1197,7 +1209,7 @@ function populateTrVehicleFilter() {
     const allVehicles = [
         ...tr.trips.map(t => (t.vehicleNo || '').trim().toUpperCase()),
         ...tr.vehicleExpenses.map(v => (v.vehicleNo || '').trim().toUpperCase()),
-        ...tr.vehicleCapitals.map(vc => (vc.vehicleNo || '').trim().toUpperCase())
+        ...tr.capitalEntries.map(c => (c.vehicleNo || '').trim().toUpperCase())
     ].filter(Boolean);
     const vehicles = [...new Set(allVehicles)].sort();
 
@@ -1282,7 +1294,6 @@ function renderTransportationPartners(metrics) {
             <td class="py-2 px-4 text-center font-mono text-xs text-slate-400">${(idx + 1).toString().padStart(2, '0')}</td>
             <td class="py-2 px-4">
                 <div class="font-display font-semibold text-white">${escapeHtml(p.name)}</div>
-                ${p.contact ? `<div class="text-[10px] font-mono text-slate-400">${escapeHtml(p.contact)}</div>` : ''}
             </td>
             <td class="py-2 px-4"><span class="px-2 py-0.5 rounded-md bg-purple-500/10 border border-purple-500/25 text-purple-300 font-mono text-[10px]">${escapeHtml(p.role || 'Partner')}</span></td>
             <td class="py-2 px-4 text-center font-mono font-bold text-purple-300">${sharePct.toFixed(2).replace(/\.00$/, '')}%</td>
@@ -1291,7 +1302,7 @@ function renderTransportationPartners(metrics) {
             <td class="py-2 px-4 text-right font-mono text-amber-400">${formatTransportINR(partnerDraw)}</td>
             <td class="py-2 px-4 text-right font-mono font-bold ${eqColor}">${formatTransportINR(netPartnerEquity)}</td>
             <td class="py-2 px-4 text-center">
-                <div class="flex items-center justify-center gap-2">
+                <div class="flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto transition-opacity duration-200">
                     <button onclick="openTransportPartnerModal('${p.id}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-purple-500/20 text-slate-400 hover:text-purple-300 transition-colors flex items-center justify-center cursor-pointer" title="Edit Partner"><i class="fa-solid fa-pen text-xs"></i></button>
                     <button onclick="deleteTransportPartner('${p.id}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors flex items-center justify-center cursor-pointer" title="Delete Partner"><i class="fa-solid fa-trash text-xs"></i></button>
                 </div>
@@ -1328,10 +1339,12 @@ function renderTransportationCapital(metrics) {
         entries = entries.filter(e => e.entryType === typeFilter);
     }
 
+    // Chronological order from top to bottom (oldest -> newest)
     entries.sort((a, b) => {
         const da = parseTransportDate(a.date)?.getTime() || 0;
         const dbTime = parseTransportDate(b.date)?.getTime() || 0;
-        return dbTime - da;
+        if (da !== dbTime) return da - dbTime;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
     });
 
     if (entries.length === 0) {
@@ -1374,12 +1387,11 @@ function renderTransportationCapital(metrics) {
             <td class="py-2 px-4 text-xs text-slate-400">${escapeHtml(entry.category || '-')}</td>
             <td class="py-2 px-4">
                 <div class="text-white font-medium text-xs sm:text-sm">${escapeHtml(entry.particulars || '-')}</div>
-                ${entry.notes ? `<div class="text-[10px] text-slate-500 truncate max-w-xs" title="${escapeHtml(entry.notes)}">${escapeHtml(entry.notes)}</div>` : ''}
             </td>
             <td class="py-2 px-4 font-mono text-[11px] text-slate-400">${escapeHtml(entry.paymentMode || 'Bank')}</td>
             <td class="py-2 px-4 text-right font-mono font-bold ${amtColor}">${formatTransportINR(amt)}</td>
             <td class="py-2 px-4 text-center">
-                <div class="flex items-center justify-center gap-2">
+                <div class="flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto transition-opacity duration-200">
                     <button onclick="openTransportCapitalModal('${entry.id}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-accent-blue/20 text-slate-400 hover:text-accent-blue transition-colors flex items-center justify-center cursor-pointer" title="Edit"><i class="fa-solid fa-pen text-xs"></i></button>
                     <button onclick="deleteTransportCapital('${entry.id}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors flex items-center justify-center cursor-pointer" title="Delete"><i class="fa-solid fa-trash text-xs"></i></button>
                 </div>
@@ -1437,7 +1449,7 @@ function renderTransportationTrips(metrics) {
     });
 
     if (trips.length === 0) {
-        body.innerHTML = `<tr><td colspan="12" class="p-10 text-center text-slate-500 font-light"><i class="fa-solid fa-truck-fast text-2xl mb-2 block opacity-40"></i> No trip summaries recorded for ${escapeHtml(getTripPeriodLabel())}.</td></tr>`;
+        body.innerHTML = `<tr><td colspan="11" class="p-10 text-center text-slate-500 font-light"><i class="fa-solid fa-truck-fast text-2xl mb-2 block opacity-40"></i> No trip summaries recorded for ${escapeHtml(getTripPeriodLabel())}.</td></tr>`;
         mobile.innerHTML = `<div class="p-8 text-center text-slate-500 text-sm opacity-60"><i class="fa-solid fa-truck-fast text-2xl mb-2 block"></i> No trips found for ${escapeHtml(getTripPeriodLabel())}.</div>`;
         if (foot) foot.innerHTML = '';
         return;
@@ -1466,9 +1478,8 @@ function renderTransportationTrips(metrics) {
             <td class="py-2 px-3 text-right font-mono text-xs text-slate-200">${qty.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
             <td class="py-2 px-3 text-right font-mono text-xs text-slate-400">₹${perQty.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
             <td class="py-2 px-3 text-right font-mono text-xs font-bold text-emerald-400">${formatTransportINR(amt)}</td>
-            <td class="py-2 px-3 text-xs text-slate-400 max-w-[200px] truncate" title="${escapeHtml(t.notes || '')}">${escapeHtml(t.notes || '-')}</td>
             <td class="py-2 px-3 text-center">
-                <div class="flex items-center justify-center gap-2">
+                <div class="flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto transition-opacity duration-200">
                     <button onclick="openTransportTripModal('${t.id}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-brand-500/20 text-slate-400 hover:text-brand-400 transition-colors flex items-center justify-center cursor-pointer" title="Edit Trip"><i class="fa-solid fa-pen text-xs"></i></button>
                     <button onclick="deleteTransportTrip('${t.id}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors flex items-center justify-center cursor-pointer" title="Delete Trip"><i class="fa-solid fa-trash text-xs"></i></button>
                 </div>
@@ -1477,7 +1488,7 @@ function renderTransportationTrips(metrics) {
         body.appendChild(trEl);
 
         const card = document.createElement('div');
-        card.className = 'p-4 flex flex-col gap-2.5 hover:bg-surface-800/30 transition-colors';
+        card.className = 'p-4 group flex flex-col gap-2.5 hover:bg-surface-800/30 transition-colors';
         card.innerHTML = `
             <div class="flex items-start justify-between gap-2">
                 <div>
@@ -1489,9 +1500,9 @@ function renderTransportationTrips(metrics) {
                     <div class="text-xs text-slate-200 font-medium mt-1">${escapeHtml(t.from || '-')} <i class="fa-solid fa-arrow-right text-[10px] text-brand-400 mx-1"></i> ${escapeHtml(t.to || '-')}</div>
                     <div class="text-[11px] text-slate-400 mt-0.5">Driver: ${escapeHtml(t.driver || '-')}</div>
                 </div>
-                <div class="flex items-center gap-1.5">
-                    <button onclick="openTransportTripModal('${t.id}')" class="p-1.5 text-slate-400 hover:text-brand-400"><i class="fa-solid fa-pen text-xs"></i></button>
-                    <button onclick="deleteTransportTrip('${t.id}')" class="p-1.5 text-slate-400 hover:text-rose-400"><i class="fa-solid fa-trash text-xs"></i></button>
+                <div class="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto transition-opacity duration-200">
+                    <button onclick="openTransportTripModal('${t.id}')" class="p-1.5 text-slate-400 hover:text-brand-400 cursor-pointer"><i class="fa-solid fa-pen text-xs"></i></button>
+                    <button onclick="deleteTransportTrip('${t.id}')" class="p-1.5 text-slate-400 hover:text-rose-400 cursor-pointer"><i class="fa-solid fa-trash text-xs"></i></button>
                 </div>
             </div>
             <div class="grid grid-cols-3 gap-2 pt-2 border-t border-surface-800/60 text-xs font-mono">
@@ -1499,7 +1510,6 @@ function renderTransportationTrips(metrics) {
                 <div><span class="text-[9px] text-slate-500 block">PER QTY</span>₹${perQty.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
                 <div class="text-right"><span class="text-[9px] text-slate-500 block">AMOUNT</span><span class="text-emerald-400 font-bold">${formatTransportINR(amt)}</span></div>
             </div>
-            ${t.notes ? `<div class="text-[11px] text-slate-400 italic">${escapeHtml(t.notes)}</div>` : ''}
         `;
         mobile.appendChild(card);
     });
@@ -1513,7 +1523,7 @@ function renderTransportationTrips(metrics) {
                 <td class="py-3.5 px-3 text-right font-bold text-amber-400">${totalQty.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
                 <td class="py-3.5 px-3 text-right text-slate-500">-</td>
                 <td class="py-3.5 px-3 text-right font-bold text-sm text-emerald-400">${formatTransportINR(totalAmount)}</td>
-                <td colspan="2"></td>
+                <td></td>
             </tr>
         `;
     }
@@ -1523,28 +1533,70 @@ window.renderTransportationTrips = renderTransportationTrips;
 function buildVehicleCapitalComparison(metrics) {
     const m = metrics || getFilteredTransportMetrics();
     const tr = m.tr;
-    const capMap = {};
-    tr.vehicleCapitals.forEach(vc => {
-        const key = (vc.vehicleNo || '').trim().toUpperCase();
-        if (!key) return;
-        capMap[key] = {
-            id: vc.id,
-            vehicleNo: key,
-            purchaseCost: parseFloat(vc.purchaseCost) || 0,
-            purchaseDate: vc.purchaseDate || '',
-            notes: vc.notes || ''
-        };
+
+    const normVehKey = (s) => String(s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+    // Collect canonical fleet vehicle numbers from trips, vehicle expenses, and capital entries
+    const knownVehicles = [...new Set([
+        ...tr.trips.map(t => (t.vehicleNo || '').trim().toUpperCase()),
+        ...tr.vehicleExpenses.map(v => (v.vehicleNo || '').trim().toUpperCase()),
+        ...tr.capitalEntries.map(c => (c.vehicleNo || '').trim().toUpperCase())
+    ].filter(Boolean))];
+
+    const normToCanonical = {};
+    knownVehicles.forEach(v => {
+        const nk = normVehKey(v);
+        if (nk && !normToCanonical[nk]) normToCanonical[nk] = v;
+    });
+    const sortedKnownNorms = Object.keys(normToCanonical).filter(k => k.length >= 4).sort((a, b) => b.length - a.length);
+
+    const resolveCapitalVehicle = (c) => {
+        const explicit = (c.vehicleNo || '').trim().toUpperCase();
+        if (explicit) {
+            const nk = normVehKey(explicit);
+            return normToCanonical[nk] || explicit;
+        }
+        const text = normVehKey(`${c.particulars || ''} ${c.notes || ''}`);
+        if (text) {
+            for (const nk of sortedKnownNorms) {
+                if (text.includes(nk)) return normToCanonical[nk];
+            }
+        }
+        return '';
+    };
+
+    // Auto-extract vehicle purchase / startup capital from the Capital page (tr.capitalEntries)
+    const explicitPurchaseByVeh = {};
+    const taggedInjectionByVeh = {};
+    let untaggedPurchaseCost = 0;
+    let totalCapitalInjections = 0;
+    let totalStartupCosts = 0;
+
+    tr.capitalEntries.forEach(c => {
+        const amt = parseFloat(c.amount) || 0;
+        if (amt <= 0) return;
+        const veh = resolveCapitalVehicle(c);
+        const cat = c.category || '';
+        const isVehiclePurchaseCat = cat === 'Vehicle Purchase / Downpayment' || cat === 'Vehicle EMI / Finance';
+
+        if (c.entryType === 'Capital Injection') totalCapitalInjections += amt;
+        if (c.entryType === 'Startup Cost') totalStartupCosts += amt;
+
+        if (isVehiclePurchaseCat || (c.entryType === 'Startup Cost' && veh)) {
+            if (veh) explicitPurchaseByVeh[veh] = (explicitPurchaseByVeh[veh] || 0) + amt;
+            else untaggedPurchaseCost += amt;
+        } else if (c.entryType === 'Capital Injection' && veh) {
+            taggedInjectionByVeh[veh] = (taggedInjectionByVeh[veh] || 0) + amt;
+        }
     });
 
     const vehStats = {};
     const ensureVeh = (raw) => {
         const key = (raw || 'UNASSIGNED').trim().toUpperCase();
         if (!vehStats[key]) {
-            const cap = capMap[key];
             vehStats[key] = {
                 vehicleNo: key,
-                capitalId: cap ? cap.id : '',
-                purchaseCost: cap ? cap.purchaseCost : 0,
+                purchaseCost: 0,
                 trips: 0,
                 income: 0,
                 expense: 0,
@@ -1552,13 +1604,12 @@ function buildVehicleCapitalComparison(metrics) {
                 balanceVsCapital: 0,
                 recoveryPct: 0,
                 assessment: '',
-                assessmentBadgeClass: ''
+                assessmentBadgeClass: '',
+                isPoolRow: false
             };
         }
         return vehStats[key];
     };
-
-    Object.keys(capMap).forEach(k => ensureVeh(k));
 
     m.filteredTrips.forEach(t => {
         const v = ensureVeh(t.vehicleNo);
@@ -1570,6 +1621,38 @@ function buildVehicleCapitalComparison(metrics) {
         const v = ensureVeh(e.vehicleNo);
         v.expense += (parseFloat(e.amount) || 0);
     });
+
+    Object.keys(explicitPurchaseByVeh).forEach(k => ensureVeh(k));
+    Object.keys(taggedInjectionByVeh).forEach(k => ensureVeh(k));
+
+    // Apply vehicle-specific capital from Capital page
+    let totalAssignedPurchase = 0;
+    Object.keys(vehStats).forEach(k => {
+        const cost = explicitPurchaseByVeh[k] || taggedInjectionByVeh[k] || 0;
+        vehStats[k].purchaseCost = cost;
+        totalAssignedPurchase += cost;
+    });
+
+    // If general purchase cost or general startup capital exists on Capital page without vehicle tags, allocate cleanly
+    let poolCapital = 0;
+    if (untaggedPurchaseCost > 0) {
+        poolCapital = untaggedPurchaseCost;
+    } else if (totalAssignedPurchase === 0) {
+        poolCapital = totalCapitalInjections > 0 ? totalCapitalInjections : totalStartupCosts;
+    }
+
+    const fleetKeys = Object.keys(vehStats);
+    if (poolCapital > 0) {
+        if (fleetKeys.length === 1 && vehStats[fleetKeys[0]].purchaseCost === 0) {
+            vehStats[fleetKeys[0]].purchaseCost = poolCapital;
+            poolCapital = 0;
+        } else if (fleetKeys.length === 0) {
+            const poolRow = ensureVeh('FLEET CAPITAL');
+            poolRow.purchaseCost = poolCapital;
+            poolRow.isPoolRow = true;
+            poolCapital = 0;
+        }
+    }
 
     const rows = Object.values(vehStats).map(v => {
         v.netIncome = v.income - v.expense;
@@ -1594,20 +1677,20 @@ function buildVehicleCapitalComparison(metrics) {
             }
         } else {
             v.recoveryPct = 0;
-            v.assessment = v.income > 0 ? 'Set Capital Cost' : 'No Capital Set';
+            v.assessment = poolCapital > 0 ? 'Shared Fleet Capital' : 'No Capital Entry';
             v.assessmentBadgeClass = 'bg-blue-500/15 border-blue-500/35 text-blue-300';
         }
         return v;
     }).sort((a, b) => (b.purchaseCost + b.income) - (a.purchaseCost + a.income));
 
-    const totalCapital = rows.reduce((s, r) => s + r.purchaseCost, 0);
+    const totalCapital = rows.reduce((s, r) => s + r.purchaseCost, 0) + poolCapital;
     const totalIncome = rows.reduce((s, r) => s + r.income, 0);
     const totalExpense = rows.reduce((s, r) => s + r.expense, 0);
     const totalNet = totalIncome - totalExpense;
     const totalGap = totalNet - totalCapital;
     const totalRecoveryPct = totalCapital > 0 ? (totalNet / totalCapital) * 100 : 0;
 
-    return { rows, totalCapital, totalIncome, totalExpense, totalNet, totalGap, totalRecoveryPct };
+    return { rows, poolCapital, totalCapital, totalIncome, totalExpense, totalNet, totalGap, totalRecoveryPct };
 }
 
 function renderTransportationAnalysis(metrics) {
@@ -1622,8 +1705,9 @@ function renderTransportationAnalysis(metrics) {
         if (cls) el.className = cls;
     };
 
+    const vehCount = capComp.rows.filter(r => !r.isPoolRow).length;
     setEl('trAnTotalVehCapital', formatTransportINR(capComp.totalCapital));
-    setEl('trAnVehCapitalCount', `${capComp.rows.length} ${capComp.rows.length === 1 ? 'Vehicle' : 'Vehicles'}`);
+    setEl('trAnVehCapitalCount', vehCount > 0 ? `${vehCount} ${vehCount === 1 ? 'Vehicle' : 'Vehicles'}` : 'From Capital Ledger');
     setEl('trAnTotalVehIncome', formatTransportINR(capComp.totalIncome));
     setEl('trAnTotalVehNet', `Net after Exp: ${formatTransportINR(capComp.totalNet, true)}`);
 
@@ -1646,16 +1730,16 @@ function renderTransportationAnalysis(metrics) {
         setEl('trAnCapitalRecoveryNote', noteText);
     } else {
         setEl('trAnCapitalRecoveryGap', formatTransportINR(capComp.totalNet, true), 'text-base sm:text-lg font-bold font-mono text-slate-300');
-        setEl('trAnCapitalRecoveryStatus', 'Set Vehicle Capital to compare');
+        setEl('trAnCapitalRecoveryStatus', 'No Capital Logged Yet');
         setEl('trAnCapitalRecoveryPct', '0.0%', 'text-base sm:text-lg font-bold font-mono text-slate-400');
-        setEl('trAnCapitalRecoveryNote', 'Click + Set Vehicle Capital');
+        setEl('trAnCapitalRecoveryNote', 'Auto-extracted from Capital');
     }
 
     const capBody = document.getElementById('trVehCapitalAnalysisBody');
     const capFoot = document.getElementById('trVehCapitalAnalysisFoot');
     if (capBody) {
         if (capComp.rows.length === 0) {
-            capBody.innerHTML = `<tr><td colspan="10" class="p-8 text-center text-slate-500 font-light">No vehicles found yet. Add trips, vehicle expenses, or click <strong>+ Set Vehicle Capital</strong> to compare purchase cost vs income.</td></tr>`;
+            capBody.innerHTML = `<tr><td colspan="9" class="p-8 text-center text-slate-500 font-light">No vehicles or capital entries found yet. Log entries in the <strong>Capital</strong> page and trips in <strong>Trip Summary</strong> to compare purchase cost vs income.</td></tr>`;
             if (capFoot) capFoot.innerHTML = '';
         } else {
             capBody.innerHTML = capComp.rows.map(r => {
@@ -1666,14 +1750,13 @@ function renderTransportationAnalysis(metrics) {
                     : '-';
                 const pctClamped = Math.max(0, Math.min(100, r.recoveryPct));
                 const barColor = r.recoveryPct >= 100 ? 'bg-emerald-500' : r.recoveryPct >= 50 ? 'bg-brand-500' : 'bg-amber-500';
-                const safeVeh = escapeHtml(r.vehicleNo).replace(/'/g, "\\'");
 
                 return `
                     <tr class="hover:bg-surface-800/20 transition-colors">
                         <td class="py-2.5 px-4 font-mono font-bold text-white">${escapeHtml(r.vehicleNo)}</td>
                         <td class="py-2.5 px-3 text-center font-mono text-slate-300">${r.trips}</td>
                         <td class="py-2.5 px-4 text-right font-mono font-semibold text-blue-400">
-                            ${r.purchaseCost > 0 ? formatTransportINR(r.purchaseCost) : `<button onclick="openTransportVehicleCapitalModal('${safeVeh}')" class="text-[10px] px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-blue-300 hover:bg-blue-500/30 cursor-pointer">+ Set Cost</button>`}
+                            ${r.purchaseCost > 0 ? formatTransportINR(r.purchaseCost) : '<span class="text-slate-500">-</span>'}
                         </td>
                         <td class="py-2.5 px-4 text-right font-mono font-semibold text-emerald-400">${formatTransportINR(r.income)}</td>
                         <td class="py-2.5 px-4 text-right font-mono text-amber-400">${formatTransportINR(r.expense)}</td>
@@ -1688,12 +1771,6 @@ function renderTransportationAnalysis(metrics) {
                             </div>
                         </td>
                         <td class="py-2.5 px-4"><span class="px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold ${r.assessmentBadgeClass}">${escapeHtml(r.assessment)}</span></td>
-                        <td class="py-2.5 px-3 text-center">
-                            <div class="flex items-center justify-center gap-1.5">
-                                <button onclick="openTransportVehicleCapitalModal('${safeVeh}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-blue-500/20 text-slate-400 hover:text-blue-300 transition-colors flex items-center justify-center cursor-pointer" title="Set / Edit Vehicle Purchase Capital"><i class="fa-solid fa-pen text-xs"></i></button>
-                                ${r.capitalId ? `<button onclick="deleteTransportVehicleCapital('${r.capitalId}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors flex items-center justify-center cursor-pointer" title="Remove Purchase Capital"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
-                            </div>
-                        </td>
                     </tr>
                 `;
             }).join('');
@@ -1714,7 +1791,7 @@ function renderTransportationAnalysis(metrics) {
                         <td class="py-3 px-4 text-right ${netCls}">${formatTransportINR(capComp.totalNet, true)}</td>
                         <td class="py-3 px-4 text-right ${gapCls}">${footGap}</td>
                         <td class="py-3 px-4 text-right text-brand-400">${capComp.totalCapital > 0 ? capComp.totalRecoveryPct.toFixed(1) + '%' : '-'}</td>
-                        <td colspan="2"></td>
+                        <td></td>
                     </tr>
                 `;
             }
@@ -2077,10 +2154,16 @@ function renderTransportationReports(metrics) {
         items = items.filter(v => normalizeVehExpCategory(v.category) === catFilter);
     }
 
-    items.sort((a, b) => (parseTransportDate(b.date)?.getTime() || 0) - (parseTransportDate(a.date)?.getTime() || 0));
+    // Chronological order from top to bottom (oldest -> newest)
+    items.sort((a, b) => {
+        const da = parseTransportDate(a.date)?.getTime() || 0;
+        const dbTime = parseTransportDate(b.date)?.getTime() || 0;
+        if (da !== dbTime) return da - dbTime;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
 
     if (items.length === 0) {
-        vehBody.innerHTML = `<tr><td colspan="9" class="p-8 text-center text-slate-500 font-light"><i class="fa-solid fa-gas-pump text-2xl mb-2 block opacity-40"></i> No vehicle expenses recorded for ${escapeHtml(getVehExpPeriodLabel())}. Hover the header and click <strong>+ Add Vehicle Expense</strong> to log expenses.</td></tr>`;
+        vehBody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-slate-500 font-light"><i class="fa-solid fa-gas-pump text-2xl mb-2 block opacity-40"></i> No vehicle expenses recorded for ${escapeHtml(getVehExpPeriodLabel())}. Hover the header and click <strong>+ Add Vehicle Expense</strong> to log expenses.</td></tr>`;
         vehMobile.innerHTML = `<div class="p-8 text-center text-slate-500 text-sm opacity-60">No vehicle expenses found for ${escapeHtml(getVehExpPeriodLabel())}.</div>`;
         if (vehFoot) vehFoot.innerHTML = '';
         return;
@@ -2102,9 +2185,8 @@ function renderTransportationReports(metrics) {
             <td class="py-2 px-4 text-xs sm:text-sm text-white font-medium">${escapeHtml(v.particulars || cat)}</td>
             <td class="py-2 px-4 font-mono text-[11px] text-slate-400">${escapeHtml(v.paymentMode || 'Cash')}</td>
             <td class="py-2 px-4 text-right font-mono font-bold text-amber-400">${formatTransportINR(amt)}</td>
-            <td class="py-2 px-4 text-xs text-slate-400 max-w-[180px] truncate" title="${escapeHtml(v.notes || '')}">${escapeHtml(v.notes || '-')}</td>
             <td class="py-2 px-4 text-center">
-                <div class="flex items-center justify-center gap-2">
+                <div class="flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto transition-opacity duration-200">
                     <button onclick="openTransportVehicleExpenseModal('${v.id}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-amber-500/20 text-slate-400 hover:text-amber-300 transition-colors flex items-center justify-center cursor-pointer" title="Edit Expense"><i class="fa-solid fa-pen text-xs"></i></button>
                     <button onclick="deleteTransportVehicleExpense('${v.id}')" class="w-7 h-7 rounded-lg bg-surface-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors flex items-center justify-center cursor-pointer" title="Delete Expense"><i class="fa-solid fa-trash text-xs"></i></button>
                 </div>
@@ -2113,7 +2195,7 @@ function renderTransportationReports(metrics) {
         vehBody.appendChild(trEl);
 
         const card = document.createElement('div');
-        card.className = 'p-4 flex flex-col gap-2 hover:bg-surface-800/30 transition-colors';
+        card.className = 'p-4 group flex flex-col gap-2 hover:bg-surface-800/30 transition-colors';
         card.innerHTML = `
             <div class="flex items-start justify-between gap-2">
                 <div>
@@ -2124,16 +2206,15 @@ function renderTransportationReports(metrics) {
                     </div>
                     <div class="text-xs text-white font-medium mt-1">${escapeHtml(v.particulars || cat)}</div>
                 </div>
-                <div class="flex items-center gap-1.5">
-                    <button onclick="openTransportVehicleExpenseModal('${v.id}')" class="p-1.5 text-slate-400 hover:text-amber-300"><i class="fa-solid fa-pen text-xs"></i></button>
-                    <button onclick="deleteTransportVehicleExpense('${v.id}')" class="p-1.5 text-slate-400 hover:text-rose-400"><i class="fa-solid fa-trash text-xs"></i></button>
+                <div class="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto transition-opacity duration-200">
+                    <button onclick="openTransportVehicleExpenseModal('${v.id}')" class="p-1.5 text-slate-400 hover:text-amber-300 cursor-pointer"><i class="fa-solid fa-pen text-xs"></i></button>
+                    <button onclick="deleteTransportVehicleExpense('${v.id}')" class="p-1.5 text-slate-400 hover:text-rose-400 cursor-pointer"><i class="fa-solid fa-trash text-xs"></i></button>
                 </div>
             </div>
             <div class="flex items-center justify-between pt-2 border-t border-surface-800/60 text-xs font-mono">
                 <span class="text-slate-400">${escapeHtml(v.paymentMode || 'Cash')}</span>
                 <span class="text-amber-400 font-bold">${formatTransportINR(amt)}</span>
             </div>
-            ${v.notes ? `<div class="text-[11px] text-slate-400 italic">${escapeHtml(v.notes)}</div>` : ''}
         `;
         vehMobile.appendChild(card);
     });
@@ -2145,7 +2226,7 @@ function renderTransportationReports(metrics) {
                     Vehicle Expenses Total (${items.length} ${items.length === 1 ? 'Entry' : 'Entries'}):
                 </td>
                 <td class="py-3 px-4 text-right font-bold text-sm text-amber-400">${formatTransportINR(totalVehAmt)}</td>
-                <td colspan="2"></td>
+                <td></td>
             </tr>
         `;
     }
@@ -2208,7 +2289,12 @@ function exportTransportationExcel() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(monthlyReportRows), 'Monthly_Income_Expense');
 
     // Sheet 3: Trip Summary
-    const sortedTrips = [...m.filteredTrips].sort((a, b) => (parseTransportDate(a.date)?.getTime() || 0) - (parseTransportDate(b.date)?.getTime() || 0));
+    const sortedTrips = [...m.filteredTrips].sort((a, b) => {
+        const da = parseTransportDate(a.date)?.getTime() || 0;
+        const dbTime = parseTransportDate(b.date)?.getTime() || 0;
+        if (da !== dbTime) return da - dbTime;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
     const tripRows = sortedTrips.map((t, idx) => ({
         'S.No': idx + 1,
         'Date': t.date || '',
@@ -2238,7 +2324,12 @@ function exportTransportationExcel() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tripRows), 'Trip_Summary');
 
     // Sheet 4: Vehicle Expenses
-    const sortedVehExp = [...m.filteredVehicleExpenses].sort((a, b) => (parseTransportDate(a.date)?.getTime() || 0) - (parseTransportDate(b.date)?.getTime() || 0));
+    const sortedVehExp = [...m.filteredVehicleExpenses].sort((a, b) => {
+        const da = parseTransportDate(a.date)?.getTime() || 0;
+        const dbTime = parseTransportDate(b.date)?.getTime() || 0;
+        if (da !== dbTime) return da - dbTime;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
     const vehExpRows = sortedVehExp.map((v, idx) => ({
         'S.No': idx + 1,
         'Date': v.date || '',
@@ -2252,7 +2343,13 @@ function exportTransportationExcel() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(vehExpRows), 'Vehicle_Expenses');
 
     // Sheet 5: Startup Capital & Business Expenses
-    const capRows = m.filteredCapEntries.map((c, idx) => ({
+    const sortedCapEntries = [...m.filteredCapEntries].sort((a, b) => {
+        const da = parseTransportDate(a.date)?.getTime() || 0;
+        const dbTime = parseTransportDate(b.date)?.getTime() || 0;
+        if (da !== dbTime) return da - dbTime;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
+    const capRows = sortedCapEntries.map((c, idx) => ({
         'S.No': idx + 1,
         'Date': c.date || '',
         'Entry Type': c.entryType || '',
@@ -2460,7 +2557,12 @@ function exportTransportationPDF() {
     doc.setFont('helvetica', 'bold');
     doc.text(`4. Trip Summary (${m.filteredTrips.length} Trips)`, 36, currentY);
 
-    const sortedTrips = [...m.filteredTrips].sort((a, b) => (parseTransportDate(a.date)?.getTime() || 0) - (parseTransportDate(b.date)?.getTime() || 0));
+    const sortedTrips = [...m.filteredTrips].sort((a, b) => {
+        const da = parseTransportDate(a.date)?.getTime() || 0;
+        const dbTime = parseTransportDate(b.date)?.getTime() || 0;
+        if (da !== dbTime) return da - dbTime;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
     const tripBody = sortedTrips.map((t, idx) => [
         idx + 1,
         t.date || '-',
@@ -2504,7 +2606,13 @@ function exportTransportationPDF() {
         doc.setFont('helvetica', 'bold');
         doc.text(`5. Vehicle Expenses (${m.filteredVehicleExpenses.length} Entries)`, 36, currentY);
 
-        const vehExpBody = m.filteredVehicleExpenses.map((v, idx) => [
+        const sortedVehExpPdf = [...m.filteredVehicleExpenses].sort((a, b) => {
+            const da = parseTransportDate(a.date)?.getTime() || 0;
+            const dbTime = parseTransportDate(b.date)?.getTime() || 0;
+            if (da !== dbTime) return da - dbTime;
+            return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+        });
+        const vehExpBody = sortedVehExpPdf.map((v, idx) => [
             idx + 1,
             v.date || '-',
             v.vehicleNo || '-',
@@ -2538,7 +2646,13 @@ function exportTransportationPDF() {
         doc.setFont('helvetica', 'bold');
         doc.text('6. Startup Capital & Business Expense Ledger', 36, currentY);
 
-        const capBody = m.filteredCapEntries.map((c, idx) => [
+        const sortedCapPdf = [...m.filteredCapEntries].sort((a, b) => {
+            const da = parseTransportDate(a.date)?.getTime() || 0;
+            const dbTime = parseTransportDate(b.date)?.getTime() || 0;
+            if (da !== dbTime) return da - dbTime;
+            return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+        });
+        const capBody = sortedCapPdf.map((c, idx) => [
             idx + 1,
             c.date || '-',
             c.entryType || '-',
