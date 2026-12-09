@@ -494,6 +494,98 @@ function populateTrCapPartnerSelect(selectedPartnerVal = '') {
     }
 }
 
+const TR_STARTUP_COST_CATEGORIES = new Set([
+    'Vehicle Purchase / Downpayment',
+    'Permits, License & Registration',
+    'Insurance & Fitness',
+    'Office, Yard & Setup',
+    'GPS & Branding'
+]);
+
+const TR_OP_EXPENSE_CATEGORIES = new Set([
+    'Fuel / Diesel',
+    'Driver Salary / Bata',
+    'Toll & Checkpost',
+    'Maintenance, Tyres & Repair',
+    'Vehicle EMI / Finance'
+]);
+
+function hasExplicitPartnerCapitalPool(entries) {
+    return (entries || []).some(e =>
+        (e.entryType || 'Capital Injection') === 'Capital Injection' &&
+        !TR_STARTUP_COST_CATEGORIES.has(e.category) &&
+        !TR_OP_EXPENSE_CATEGORIES.has(e.category) &&
+        e.category !== 'Partner Withdrawal'
+    );
+}
+
+function resolveCapitalEntryFlags(c, hasCapitalPool) {
+    const rawType = c.entryType || 'Capital Injection';
+    const cat = c.category || '';
+    const isJointAcct = !c.partnerName || c.partnerName === 'Business Joint Account';
+
+    if (cat === 'Partner Withdrawal' || rawType === 'Partner Drawing') {
+        return {
+            countsAsCapitalIn: false,
+            countsAsStartupCost: false,
+            countsAsOpExpense: false,
+            countsAsDrawing: true,
+            displayType: 'Partner Drawing'
+        };
+    }
+    if (rawType === 'Startup Cost') {
+        return {
+            countsAsCapitalIn: false,
+            countsAsStartupCost: true,
+            countsAsOpExpense: false,
+            countsAsDrawing: false,
+            displayType: 'Startup Cost'
+        };
+    }
+    if (rawType === 'Operating Expense') {
+        return {
+            countsAsCapitalIn: false,
+            countsAsStartupCost: false,
+            countsAsOpExpense: true,
+            countsAsDrawing: false,
+            displayType: 'Operating Expense'
+        };
+    }
+
+    // rawType === 'Capital Injection':
+    if (TR_STARTUP_COST_CATEGORIES.has(cat)) {
+        // If partners already logged Initial Startup Capital OR it is under Business Joint Account,
+        // treat as Startup Cost outflow from the capital pool rather than additional Capital In.
+        // If NO separate Capital Injection exists and a specific partner paid directly, credit partner's Capital In AND deduct as Startup Cost outflow.
+        const countsAsCapitalIn = !hasCapitalPool && !isJointAcct;
+        return {
+            countsAsCapitalIn,
+            countsAsStartupCost: true,
+            countsAsOpExpense: false,
+            countsAsDrawing: false,
+            displayType: countsAsCapitalIn ? 'Capital Injection' : 'Startup Cost'
+        };
+    }
+    if (TR_OP_EXPENSE_CATEGORIES.has(cat)) {
+        const countsAsCapitalIn = !hasCapitalPool && !isJointAcct;
+        return {
+            countsAsCapitalIn,
+            countsAsStartupCost: false,
+            countsAsOpExpense: true,
+            countsAsDrawing: false,
+            displayType: countsAsCapitalIn ? 'Capital Injection' : 'Operating Expense'
+        };
+    }
+
+    return {
+        countsAsCapitalIn: true,
+        countsAsStartupCost: false,
+        countsAsOpExpense: false,
+        countsAsDrawing: false,
+        displayType: 'Capital Injection'
+    };
+}
+
 function handleTrCapTypeChange() {
     const id = document.getElementById('trCapId')?.value || '';
     if (id) return;
@@ -501,11 +593,22 @@ function handleTrCapTypeChange() {
     const catEl = document.getElementById('trCapCategoryInput');
     if (!catEl) return;
     if (type === 'Capital Injection') catEl.value = 'Initial Startup Capital';
-    else if (type === 'Startup Cost') catEl.value = 'Permits, License & Registration';
+    else if (type === 'Startup Cost') catEl.value = 'Vehicle Purchase / Downpayment';
     else if (type === 'Operating Expense') catEl.value = 'Fuel / Diesel';
     else if (type === 'Partner Drawing') catEl.value = 'Partner Withdrawal';
 }
 window.handleTrCapTypeChange = handleTrCapTypeChange;
+
+function handleTrCapCategoryChange() {
+    const cat = document.getElementById('trCapCategoryInput')?.value || '';
+    const typeEl = document.getElementById('trCapTypeInput');
+    if (!typeEl) return;
+    if (cat === 'Initial Startup Capital') typeEl.value = 'Capital Injection';
+    else if (TR_STARTUP_COST_CATEGORIES.has(cat)) typeEl.value = 'Startup Cost';
+    else if (TR_OP_EXPENSE_CATEGORIES.has(cat)) typeEl.value = 'Operating Expense';
+    else if (cat === 'Partner Withdrawal') typeEl.value = 'Partner Drawing';
+}
+window.handleTrCapCategoryChange = handleTrCapCategoryChange;
 
 function openTransportCapitalModal(id = null) {
     const tr = getTransportState();
@@ -1094,8 +1197,11 @@ function buildMonthlyIncomeExpenseStatement(trips, capEntries, vehicleExpenses) 
         }
     });
 
+    const trState = getTransportState();
+    const hasCapPoolStmt = hasExplicitPartnerCapitalPool(trState.capitalEntries);
     (capEntries || []).forEach(c => {
-        if (c.entryType === 'Startup Cost' || c.entryType === 'Operating Expense') {
+        const flags = resolveCapitalEntryFlags(c, hasCapPoolStmt);
+        if (flags.countsAsStartupCost || flags.countsAsOpExpense) {
             const b = ensureBucket(c.date);
             if (b) {
                 b.bizExpTotal += (parseFloat(c.amount) || 0);
@@ -1116,6 +1222,7 @@ function buildMonthlyIncomeExpenseStatement(trips, capEntries, vehicleExpenses) 
 
 function getFilteredTransportMetrics() {
     const tr = getTransportState();
+    const hasCapPool = hasExplicitPartnerCapitalPool(tr.capitalEntries);
 
     const filteredTrips = tr.trips.filter(t => matchesTransportPeriod(t.date));
     const filteredCapEntries = tr.capitalEntries.filter(c => matchesTransportPeriod(c.date));
@@ -1129,23 +1236,25 @@ function getFilteredTransportMetrics() {
 
     filteredCapEntries.forEach(c => {
         const amt = parseFloat(c.amount) || 0;
-        if (c.entryType === 'Capital Injection') periodCapitalIn += amt;
-        else if (c.entryType === 'Startup Cost') periodStartupCost += amt;
-        else if (c.entryType === 'Operating Expense') periodOpExpense += amt;
-        else if (c.entryType === 'Partner Drawing') periodDrawings += amt;
+        const flags = resolveCapitalEntryFlags(c, hasCapPool);
+        if (flags.countsAsCapitalIn) periodCapitalIn += amt;
+        if (flags.countsAsStartupCost) periodStartupCost += amt;
+        if (flags.countsAsOpExpense) periodOpExpense += amt;
+        if (flags.countsAsDrawing) periodDrawings += amt;
     });
 
     const periodVehicleExpense = filteredVehicleExpenses.reduce((sum, v) => sum + (parseFloat(v.amount) || 0), 0);
 
-    // All-time capital & cash metrics for ROI and Partner Net Equity
+    // All-time capital & cash metrics for ROI, Available Cash, and Partner Net Equity
     let allTimeCapitalIn = 0;
     let allTimeCapitalExpenses = 0;
     let allTimeDrawings = 0;
     tr.capitalEntries.forEach(c => {
         const amt = parseFloat(c.amount) || 0;
-        if (c.entryType === 'Capital Injection') allTimeCapitalIn += amt;
-        else if (c.entryType === 'Startup Cost' || c.entryType === 'Operating Expense') allTimeCapitalExpenses += amt;
-        else if (c.entryType === 'Partner Drawing') allTimeDrawings += amt;
+        const flags = resolveCapitalEntryFlags(c, hasCapPool);
+        if (flags.countsAsCapitalIn) allTimeCapitalIn += amt;
+        if (flags.countsAsStartupCost || flags.countsAsOpExpense) allTimeCapitalExpenses += amt;
+        if (flags.countsAsDrawing) allTimeDrawings += amt;
     });
     const allTimeVehicleExpense = tr.vehicleExpenses.reduce((sum, v) => sum + (parseFloat(v.amount) || 0), 0);
     const allTimeExpenses = allTimeCapitalExpenses + allTimeVehicleExpense;
@@ -1268,11 +1377,13 @@ function renderTransportationPartners(metrics) {
         let partnerCap = 0;
         let partnerDraw = 0;
 
+        const hasCapPoolP = hasExplicitPartnerCapitalPool(m.tr.capitalEntries);
         m.tr.capitalEntries.forEach(c => {
             if (c.partnerId === p.id || (c.partnerName || '').toLowerCase() === (p.name || '').toLowerCase()) {
                 const amt = parseFloat(c.amount) || 0;
-                if (c.entryType === 'Capital Injection') partnerCap += amt;
-                else if (c.entryType === 'Partner Drawing') partnerDraw += amt;
+                const flags = resolveCapitalEntryFlags(c, hasCapPoolP);
+                if (flags.countsAsCapitalIn) partnerCap += amt;
+                if (flags.countsAsDrawing) partnerDraw += amt;
             }
         });
 
@@ -1333,10 +1444,11 @@ function renderTransportationCapital(metrics) {
     if (!body) return;
     body.innerHTML = '';
 
+    const hasCapPoolTbl = hasExplicitPartnerCapitalPool(m.tr.capitalEntries);
     const typeFilter = document.getElementById('trCapTypeFilter')?.value || 'ALL';
     let entries = [...m.filteredCapEntries];
     if (typeFilter !== 'ALL') {
-        entries = entries.filter(e => e.entryType === typeFilter);
+        entries = entries.filter(e => resolveCapitalEntryFlags(e, hasCapPoolTbl).displayType === typeFilter);
     }
 
     // Chronological order from top to bottom (oldest -> newest)
@@ -1357,17 +1469,18 @@ function renderTransportationCapital(metrics) {
 
     entries.forEach((entry, idx) => {
         const amt = parseFloat(entry.amount) || 0;
+        const flags = resolveCapitalEntryFlags(entry, hasCapPoolTbl);
         let badgeHtml = '';
         let amtColor = 'text-slate-200';
-        if (entry.entryType === 'Capital Injection') {
+        if (flags.displayType === 'Capital Injection') {
             totalCap += amt;
             badgeHtml = `<span class="px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-blue-400 font-mono text-[10px]">Capital In</span>`;
             amtColor = 'text-blue-400';
-        } else if (entry.entryType === 'Startup Cost') {
+        } else if (flags.displayType === 'Startup Cost') {
             totalExp += amt;
             badgeHtml = `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-400 font-mono text-[10px]">Startup Cost</span>`;
             amtColor = 'text-amber-400';
-        } else if (entry.entryType === 'Operating Expense') {
+        } else if (flags.displayType === 'Operating Expense') {
             totalExp += amt;
             badgeHtml = `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-rose-400 font-mono text-[10px]">Op Expense</span>`;
             amtColor = 'text-rose-400';
@@ -1572,20 +1685,22 @@ function buildVehicleCapitalComparison(metrics) {
     let totalCapitalInjections = 0;
     let totalStartupCosts = 0;
 
+    const hasCapPoolComp = hasExplicitPartnerCapitalPool(tr.capitalEntries);
     tr.capitalEntries.forEach(c => {
         const amt = parseFloat(c.amount) || 0;
         if (amt <= 0) return;
         const veh = resolveCapitalVehicle(c);
         const cat = c.category || '';
+        const flags = resolveCapitalEntryFlags(c, hasCapPoolComp);
         const isVehiclePurchaseCat = cat === 'Vehicle Purchase / Downpayment' || cat === 'Vehicle EMI / Finance';
 
-        if (c.entryType === 'Capital Injection') totalCapitalInjections += amt;
-        if (c.entryType === 'Startup Cost') totalStartupCosts += amt;
+        if (flags.countsAsCapitalIn) totalCapitalInjections += amt;
+        if (flags.countsAsStartupCost) totalStartupCosts += amt;
 
-        if (isVehiclePurchaseCat || (c.entryType === 'Startup Cost' && veh)) {
+        if (isVehiclePurchaseCat || (flags.countsAsStartupCost && veh)) {
             if (veh) explicitPurchaseByVeh[veh] = (explicitPurchaseByVeh[veh] || 0) + amt;
             else untaggedPurchaseCost += amt;
-        } else if (c.entryType === 'Capital Injection' && veh) {
+        } else if (flags.countsAsCapitalIn && veh) {
             taggedInjectionByVeh[veh] = (taggedInjectionByVeh[veh] || 0) + amt;
         }
     });
@@ -1982,8 +2097,10 @@ function renderTransportationAnalysis(metrics) {
             const cat = normalizeVehExpCategory(v.category);
             catMap[cat] = (catMap[cat] || 0) + (parseFloat(v.amount) || 0);
         });
+        const hasCapPoolPie = hasExplicitPartnerCapitalPool(m.tr.capitalEntries);
         m.filteredCapEntries.forEach(c => {
-            if (c.entryType === 'Startup Cost' || c.entryType === 'Operating Expense') {
+            const flags = resolveCapitalEntryFlags(c, hasCapPoolPie);
+            if (flags.countsAsStartupCost || flags.countsAsOpExpense) {
                 const cat = c.category || 'Other';
                 catMap[cat] = (catMap[cat] || 0) + (parseFloat(c.amount) || 0);
             }
@@ -2349,10 +2466,11 @@ function exportTransportationExcel() {
         if (da !== dbTime) return da - dbTime;
         return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
     });
+    const hasCapPoolXl = hasExplicitPartnerCapitalPool(m.tr.capitalEntries);
     const capRows = sortedCapEntries.map((c, idx) => ({
         'S.No': idx + 1,
         'Date': c.date || '',
-        'Entry Type': c.entryType || '',
+        'Entry Type': resolveCapitalEntryFlags(c, hasCapPoolXl).displayType,
         'Partner': c.partnerName || 'Business Joint Account',
         'Category': c.category || '',
         'Particulars': c.particulars || '',
@@ -2369,8 +2487,9 @@ function exportTransportationExcel() {
         m.tr.capitalEntries.forEach(c => {
             if (c.partnerId === p.id || (c.partnerName || '').toLowerCase() === (p.name || '').toLowerCase()) {
                 const amt = parseFloat(c.amount) || 0;
-                if (c.entryType === 'Capital Injection') capIn += amt;
-                else if (c.entryType === 'Partner Drawing') draw += amt;
+                const flags = resolveCapitalEntryFlags(c, hasCapPoolXl);
+                if (flags.countsAsCapitalIn) capIn += amt;
+                if (flags.countsAsDrawing) draw += amt;
             }
         });
         const periodProfitShare = m.periodNetProfit * (sharePct / 100);
@@ -2428,101 +2547,380 @@ function exportTransportationPDF() {
         return `${n < 0 ? '-' : ''}Rs. ${abs}`;
     };
 
-    // Title Banner
-    doc.setFillColor(10, 20, 15);
-    doc.rect(0, 0, doc.internal.pageSize.getWidth(), 68, 'F');
-    doc.setTextColor(0, 255, 157);
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const marginX = 34;
+    const contentWidth = pageWidth - marginX * 2;
+    const now = new Date();
+    const genDateStr = `${now.toLocaleDateString('en-GB')} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+
+    const COLORS = {
+        navyDark: [11, 19, 30],
+        navyCard: [19, 31, 48],
+        navyBorder: [34, 53, 82],
+        slate900: [15, 23, 42],
+        slate700: [51, 65, 85],
+        slate500: [100, 116, 139],
+        slate200: [226, 232, 240],
+        surfaceAlt: [248, 250, 252],
+        emerald: [5, 150, 105],
+        emeraldBright: [16, 185, 129],
+        emeraldMint: [52, 211, 153],
+        emeraldSoftBg: [236, 253, 245],
+        emeraldSoftBorder: [110, 231, 183],
+        rose: [190, 18, 60],
+        blue: [29, 78, 216],
+        amber: [180, 83, 9],
+        purple: [109, 40, 217],
+        teal: [13, 148, 136]
+    };
+
+    const ensureSpace = (y, minNeeded = 110) => {
+        if (y > pageHeight - minNeeded) {
+            doc.addPage();
+            return 44;
+        }
+        return y;
+    };
+
+    const drawSectionHeader = (y, title, badgeText = '', accentColor = COLORS.emeraldBright) => {
+        const safeY = ensureSpace(y, 115);
+        // Left accent vertical pill
+        doc.setFillColor(...accentColor);
+        doc.roundedRect(marginX, safeY - 10, 4, 14, 1.5, 1.5, 'F');
+
+        // Section Title
+        doc.setTextColor(...COLORS.slate900);
+        doc.setFontSize(11.5);
+        doc.setFont('helvetica', 'bold');
+        doc.text(title, marginX + 10, safeY + 1);
+
+        // Right Pill Badge
+        if (badgeText) {
+            doc.setFontSize(7.5);
+            doc.setFont('helvetica', 'bold');
+            const txtW = doc.getTextWidth(badgeText);
+            const pillW = txtW + 14;
+            const pillX = pageWidth - marginX - pillW;
+            doc.setFillColor(241, 245, 249);
+            doc.setDrawColor(...COLORS.slate200);
+            doc.setLineWidth(0.6);
+            doc.roundedRect(pillX, safeY - 10, pillW, 14, 7, 7, 'FD');
+            doc.setTextColor(...COLORS.slate700);
+            doc.text(badgeText, pillX + 7, safeY - 0.5);
+        }
+
+        // Hairline Divider
+        doc.setDrawColor(...COLORS.slate200);
+        doc.setLineWidth(0.7);
+        doc.line(marginX, safeY + 7, pageWidth - marginX, safeY + 7);
+        return safeY + 14;
+    };
+
+    // =========================================================================
+    // PAGE 1 EXECUTIVE HEADER BANNER
+    // =========================================================================
+    doc.setFillColor(...COLORS.navyDark);
+    doc.rect(0, 0, pageWidth, 74, 'F');
+    doc.setFillColor(...COLORS.emeraldBright);
+    doc.rect(0, 72, pageWidth, 2.5, 'F');
+
+    doc.setTextColor(...COLORS.emeraldMint);
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.text('EQ LEDGER  |  FLEET & PARTNERSHIP DIVISION', marginX, 22);
+
+    doc.setTextColor(255, 255, 255);
     doc.setFontSize(18);
     doc.setFont('helvetica', 'bold');
-    doc.text('TRANSPORTATION & FLEET OPERATIONS LEDGER', 36, 34);
+    doc.text('TRANSPORTATION & FLEET OPERATIONS', marginX, 42);
 
-    doc.setTextColor(203, 213, 225);
-    doc.setFontSize(10);
+    doc.setTextColor(148, 163, 184);
+    doc.setFontSize(8.5);
     doc.setFont('helvetica', 'normal');
-    doc.text(`Period: ${periodLabel}   |   Generated: ${new Date().toLocaleDateString('en-GB')} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, 36, 52);
+    doc.text('Executive Financial Statement, Capital Ledger, Partnership Attribution & Trip Summary', marginX, 58);
 
-    // 1. Financial Overview Table
-    let currentY = 86;
-    doc.setTextColor(15, 23, 42);
-    doc.setFontSize(12);
+    // Right Metadata Card inside Banner
+    const metaW = 205;
+    const metaX = pageWidth - marginX - metaW;
+    doc.setFillColor(...COLORS.navyCard);
+    doc.setDrawColor(...COLORS.navyBorder);
+    doc.setLineWidth(0.8);
+    doc.roundedRect(metaX, 14, metaW, 46, 5, 5, 'FD');
+
+    doc.setTextColor(148, 163, 184);
+    doc.setFontSize(7);
     doc.setFont('helvetica', 'bold');
-    doc.text('1. Executive Financial Summary', 36, currentY);
+    doc.text('REPORTING PERIOD', metaX + 12, 27);
+    doc.setTextColor(...COLORS.emeraldMint);
+    doc.setFontSize(9.5);
+    doc.text(periodLabel.toUpperCase(), metaX + 12, 39);
 
-    doc.autoTable({
-        startY: currentY + 8,
-        margin: { left: 36, right: 36 },
-        head: [['Partner Capital In', 'Vehicle Expenses', 'Startup / Biz Costs', 'Trip Income', 'Net Operating P&L', 'Available Cash']],
-        body: [[
-            fmtPdfINR(m.periodCapitalIn),
-            fmtPdfINR(m.periodVehicleExpense),
-            fmtPdfINR(m.periodCapExpenses),
-            fmtPdfINR(m.periodRevenue),
-            fmtPdfINR(m.periodNetProfit),
-            fmtPdfINR(m.allTimeCashBalance)
-        ]],
-        headStyles: { fillColor: [18, 36, 26], textColor: [0, 255, 157], fontSize: 9 },
-        bodyStyles: { fontSize: 9.5, fontStyle: 'bold' },
-        theme: 'grid'
+    doc.setTextColor(148, 163, 184);
+    doc.setFontSize(6.8);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Generated: ${genDateStr}`, metaX + 12, 52);
+
+    let secNo = 1;
+    let currentY = 94;
+    const hasCapPoolPdf = hasExplicitPartnerCapitalPool(m.tr.capitalEntries);
+
+    // =========================================================================
+    // 1. EXECUTIVE FINANCIAL SUMMARY (6 VISUAL KPI CARDS)
+    // =========================================================================
+    currentY = drawSectionHeader(currentY, `${secNo++}. Executive Financial Summary`, periodLabel, COLORS.emeraldBright);
+
+    const kpiCards = [
+        {
+            label: 'PARTNER CAPITAL IN',
+            value: fmtPdfINR(m.periodCapitalIn),
+            sub: `${m.tr.partners.length} ${m.tr.partners.length === 1 ? 'Partner' : 'Partners'} Pool`,
+            accent: COLORS.blue,
+            valColor: COLORS.blue,
+            highlight: false
+        },
+        {
+            label: 'STARTUP / BIZ COSTS',
+            value: fmtPdfINR(m.periodCapExpenses),
+            sub: 'Vehicle & Setup Costs',
+            accent: COLORS.rose,
+            valColor: COLORS.rose,
+            highlight: false
+        },
+        {
+            label: 'VEHICLE EXPENSES',
+            value: fmtPdfINR(m.periodVehicleExpense),
+            sub: `${m.filteredVehicleExpenses.length} Fleet Entries`,
+            accent: COLORS.amber,
+            valColor: COLORS.amber,
+            highlight: false
+        },
+        {
+            label: 'TRIP INCOME',
+            value: fmtPdfINR(m.periodRevenue),
+            sub: `${m.filteredTrips.length} Completed Trips`,
+            accent: COLORS.emerald,
+            valColor: COLORS.emerald,
+            highlight: false
+        },
+        {
+            label: 'NET OPERATING P&L',
+            value: fmtPdfINR(m.periodNetProfit),
+            sub: `Margin: ${m.periodMarginPct.toFixed(1)}%`,
+            accent: m.periodNetProfit >= 0 ? COLORS.emerald : COLORS.rose,
+            valColor: m.periodNetProfit >= 0 ? COLORS.emerald : COLORS.rose,
+            highlight: false
+        },
+        {
+            label: 'AVAILABLE CASH',
+            value: fmtPdfINR(m.allTimeCashBalance),
+            sub: 'Net Cash Remaining',
+            accent: COLORS.emeraldBright,
+            valColor: m.allTimeCashBalance >= 0 ? COLORS.emerald : COLORS.rose,
+            highlight: true
+        }
+    ];
+
+    const cardGap = 8;
+    const cardW = (contentWidth - cardGap * (kpiCards.length - 1)) / kpiCards.length;
+    const cardH = 54;
+
+    kpiCards.forEach((card, i) => {
+        const cx = marginX + i * (cardW + cardGap);
+        const cy = currentY;
+        if (card.highlight) {
+            doc.setFillColor(...COLORS.emeraldSoftBg);
+            doc.setDrawColor(...COLORS.emeraldSoftBorder);
+        } else {
+            doc.setFillColor(...COLORS.surfaceAlt);
+            doc.setDrawColor(...COLORS.slate200);
+        }
+        doc.setLineWidth(0.8);
+        doc.roundedRect(cx, cy, cardW, cardH, 5, 5, 'FD');
+
+        // Top Accent Bar
+        doc.setFillColor(...card.accent);
+        doc.roundedRect(cx, cy, cardW, 3.5, 2, 2, 'F');
+
+        // Label
+        doc.setTextColor(...COLORS.slate500);
+        doc.setFontSize(6.6);
+        doc.setFont('helvetica', 'bold');
+        doc.text(card.label, cx + 8, cy + 16);
+
+        // Value (auto-fit font size for long INR figures)
+        doc.setTextColor(...card.valColor);
+        doc.setFont('helvetica', 'bold');
+        let valFontSize = 10.2;
+        doc.setFontSize(valFontSize);
+        while (doc.getTextWidth(card.value) > cardW - 14 && valFontSize > 7.2) {
+            valFontSize -= 0.5;
+            doc.setFontSize(valFontSize);
+        }
+        doc.text(card.value, cx + 8, cy + 33);
+
+        // Subtitle
+        doc.setTextColor(...COLORS.slate500);
+        doc.setFontSize(6.8);
+        doc.setFont('helvetica', 'normal');
+        doc.text(card.sub, cx + 8, cy + 46);
     });
 
-    currentY = doc.lastAutoTable.finalY + 20;
+    currentY += cardH + 22;
 
-    // 2. Monthly Income & Expense Statement
-    if (m.monthlyStatement && m.monthlyStatement.length > 0) {
-        doc.setFontSize(12);
-        doc.setFont('helvetica', 'bold');
-        doc.text('2. Monthly Income & Expense Statement', 36, currentY);
+    const baseTableOpts = {
+        margin: { top: 44, left: marginX, right: marginX, bottom: 38 },
+        styles: {
+            font: 'helvetica',
+            fontSize: 8,
+            cellPadding: { top: 5.5, right: 6, bottom: 5.5, left: 6 },
+            lineColor: COLORS.slate200,
+            lineWidth: 0.45,
+            textColor: COLORS.slate700,
+            overflow: 'linebreak'
+        },
+        headStyles: {
+            fillColor: COLORS.slate900,
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 8,
+            cellPadding: { top: 6.5, right: 6, bottom: 6.5, left: 6 }
+        },
+        alternateRowStyles: {
+            fillColor: COLORS.surfaceAlt
+        },
+        footStyles: {
+            fillColor: COLORS.slate900,
+            textColor: COLORS.emeraldMint,
+            fontStyle: 'bold',
+            fontSize: 8,
+            cellPadding: { top: 6.5, right: 6, bottom: 6.5, left: 6 }
+        },
+        showFoot: 'lastPage'
+    };
 
-        const monthlyBody = m.monthlyStatement.map(r => [
-            r.label,
-            r.tripsCount,
-            fmtPdfINR(r.income),
-            fmtPdfINR(r.Diesel),
-            fmtPdfINR(r.Garage),
-            fmtPdfINR(r.Salary),
-            fmtPdfINR(r.Tyre),
-            fmtPdfINR(r.Maintenance),
-            fmtPdfINR(r.Legal),
-            fmtPdfINR(r.Others),
-            fmtPdfINR(r.totalExp),
-            fmtPdfINR(r.netProfit)
-        ]);
+    // =========================================================================
+    // 2. STARTUP CAPITAL & BUSINESS EXPENSE LEDGER
+    // =========================================================================
+    if (m.filteredCapEntries.length > 0) {
+        currentY = drawSectionHeader(
+            currentY,
+            `${secNo++}. Startup Capital & Business Expense Ledger`,
+            `${m.filteredCapEntries.length} ${m.filteredCapEntries.length === 1 ? 'Entry' : 'Entries'}`,
+            COLORS.blue
+        );
+
+        const sortedCapPdf = [...m.filteredCapEntries].sort((a, b) => {
+            const da = parseTransportDate(a.date)?.getTime() || 0;
+            const dbTime = parseTransportDate(b.date)?.getTime() || 0;
+            if (da !== dbTime) return da - dbTime;
+            return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+        });
+
+        let pdfCapIn = 0;
+        let pdfCapExp = 0;
+        let pdfCapDraw = 0;
+        const capBody = sortedCapPdf.map((c, idx) => {
+            const amt = parseFloat(c.amount) || 0;
+            const flags = resolveCapitalEntryFlags(c, hasCapPoolPdf);
+            if (flags.countsAsCapitalIn) pdfCapIn += amt;
+            if (flags.countsAsStartupCost || flags.countsAsOpExpense) pdfCapExp += amt;
+            if (flags.countsAsDrawing) pdfCapDraw += amt;
+
+            return [
+                idx + 1,
+                c.date || '-',
+                flags.displayType,
+                c.partnerName || '-',
+                c.category || '-',
+                c.particulars || '-',
+                c.paymentMode || '-',
+                fmtPdfINR(amt)
+            ];
+        });
+
+        const pdfCapNet = pdfCapIn - pdfCapExp - pdfCapDraw;
+        const capSummaryLabel = `Cap In: ${fmtPdfINR(pdfCapIn)}  |  Costs/Exp: ${fmtPdfINR(pdfCapExp)}${pdfCapDraw > 0 ? '  |  Drawings: ' + fmtPdfINR(pdfCapDraw) : ''}`;
 
         doc.autoTable({
-            startY: currentY + 8,
-            margin: { left: 36, right: 36 },
-            head: [['Month', 'Trips', 'Income', 'Diesel', 'Garage', 'Salary', 'Tyre', 'Maint.', 'Legal', 'Others', 'Total Exp', 'Net P&L']],
-            body: monthlyBody,
-            headStyles: { fillColor: [18, 36, 26], textColor: [0, 255, 157], fontSize: 7.5 },
-            bodyStyles: { fontSize: 7.5 },
-            theme: 'grid'
+            ...baseTableOpts,
+            startY: currentY,
+            head: [['S.No', 'Date', 'Type', 'Partner', 'Category', 'Particulars', 'Mode', 'Amount']],
+            body: capBody,
+            foot: [[
+                '',
+                'TOTAL',
+                '',
+                '',
+                '',
+                capSummaryLabel,
+                'Net Bal:',
+                fmtPdfINR(pdfCapNet)
+            ]],
+            columnStyles: {
+                0: { halign: 'center', cellWidth: 34 },
+                1: { halign: 'center', cellWidth: 64 },
+                2: { cellWidth: 88, fontStyle: 'bold' },
+                6: { halign: 'center', cellWidth: 68 },
+                7: { halign: 'right', cellWidth: 96, fontStyle: 'bold' }
+            },
+            didParseCell: (data) => {
+                if (data.section === 'body') {
+                    if (data.column.index === 2) {
+                        const val = String(data.cell.raw || '');
+                        if (val === 'Capital Injection') data.cell.styles.textColor = COLORS.blue;
+                        else if (val === 'Startup Cost') data.cell.styles.textColor = COLORS.amber;
+                        else if (val === 'Operating Expense') data.cell.styles.textColor = COLORS.rose;
+                        else if (val === 'Partner Drawing') data.cell.styles.textColor = COLORS.purple;
+                    }
+                    if (data.column.index === 7) {
+                        const rowType = String(data.row.raw?.[2] || '');
+                        if (rowType === 'Capital Injection') data.cell.styles.textColor = COLORS.blue;
+                        else if (rowType === 'Partner Drawing') data.cell.styles.textColor = COLORS.purple;
+                        else data.cell.styles.textColor = COLORS.rose;
+                    }
+                }
+                if (data.section === 'foot' && data.column.index === 7) {
+                    data.cell.styles.halign = 'right';
+                }
+            }
         });
 
         currentY = doc.lastAutoTable.finalY + 20;
     }
 
-    // 3. Partnership Equity Table
+    // =========================================================================
+    // 3. PARTNERSHIP EQUITY & PROFIT ATTRIBUTION
+    // =========================================================================
     if (m.tr.partners.length > 0) {
-        if (currentY > doc.internal.pageSize.getHeight() - 100) {
-            doc.addPage();
-            currentY = 40;
-        }
-        doc.setFontSize(12);
-        doc.setFont('helvetica', 'bold');
-        doc.text('3. Partnership Equity & Profit Attribution', 36, currentY);
+        currentY = drawSectionHeader(
+            currentY,
+            `${secNo++}. Partnership Equity & Profit Attribution`,
+            `${m.tr.partners.length} ${m.tr.partners.length === 1 ? 'Partner' : 'Partners'}`,
+            COLORS.purple
+        );
 
+        let sumSharePct = 0, sumCapIn = 0, sumPeriodShare = 0, sumDraw = 0, sumNetEq = 0;
         const partnerBody = m.tr.partners.map((p, idx) => {
             const sharePct = parseFloat(p.sharePercent) || 0;
             let capIn = 0, draw = 0;
             m.tr.capitalEntries.forEach(c => {
                 if (c.partnerId === p.id || (c.partnerName || '').toLowerCase() === (p.name || '').toLowerCase()) {
                     const amt = parseFloat(c.amount) || 0;
-                    if (c.entryType === 'Capital Injection') capIn += amt;
-                    else if (c.entryType === 'Partner Drawing') draw += amt;
+                    const flags = resolveCapitalEntryFlags(c, hasCapPoolPdf);
+                    if (flags.countsAsCapitalIn) capIn += amt;
+                    if (flags.countsAsDrawing) draw += amt;
                 }
             });
             const periodProfitShare = m.periodNetProfit * (sharePct / 100);
             const allTimeProfitShare = m.allTimeNetProfit * (sharePct / 100);
+            const netEq = capIn + allTimeProfitShare - draw;
+            sumSharePct += sharePct;
+            sumCapIn += capIn;
+            sumPeriodShare += periodProfitShare;
+            sumDraw += draw;
+            sumNetEq += netEq;
+
             return [
                 idx + 1,
                 p.name || '-',
@@ -2531,31 +2929,149 @@ function exportTransportationPDF() {
                 fmtPdfINR(capIn),
                 fmtPdfINR(periodProfitShare),
                 fmtPdfINR(draw),
-                fmtPdfINR(capIn + allTimeProfitShare - draw)
+                fmtPdfINR(netEq)
             ];
         });
 
         doc.autoTable({
-            startY: currentY + 8,
-            margin: { left: 36, right: 36 },
+            ...baseTableOpts,
+            startY: currentY,
             head: [['S.No', 'Partner Name', 'Role', 'Share %', 'Capital Invested', 'Period Profit Share', 'Drawings', 'Net Equity']],
             body: partnerBody,
-            headStyles: { fillColor: [88, 28, 135], textColor: [255, 255, 255], fontSize: 8.5 },
-            bodyStyles: { fontSize: 8.5 },
-            theme: 'striped'
+            foot: [[
+                '',
+                'TOTAL',
+                '',
+                `${sumSharePct.toFixed(2).replace(/\.00$/, '')}%`,
+                fmtPdfINR(sumCapIn),
+                fmtPdfINR(sumPeriodShare),
+                fmtPdfINR(sumDraw),
+                fmtPdfINR(sumNetEq)
+            ]],
+            columnStyles: {
+                0: { halign: 'center', cellWidth: 34 },
+                1: { fontStyle: 'bold', textColor: COLORS.slate900 },
+                3: { halign: 'center', fontStyle: 'bold', textColor: COLORS.purple, cellWidth: 58 },
+                4: { halign: 'right', textColor: COLORS.blue },
+                5: { halign: 'right', fontStyle: 'bold' },
+                6: { halign: 'right', textColor: COLORS.amber },
+                7: { halign: 'right', fontStyle: 'bold' }
+            },
+            didParseCell: (data) => {
+                if (data.section === 'body' && (data.column.index === 5 || data.column.index === 7)) {
+                    const raw = String(data.cell.raw || '');
+                    data.cell.styles.textColor = raw.startsWith('-') ? COLORS.rose : COLORS.emerald;
+                }
+                if (data.section === 'foot') {
+                    if (data.column.index === 3) data.cell.styles.halign = 'center';
+                    if (data.column.index >= 4) data.cell.styles.halign = 'right';
+                }
+            }
         });
 
         currentY = doc.lastAutoTable.finalY + 20;
     }
 
-    // 4. Trip Summary Table
-    if (currentY > doc.internal.pageSize.getHeight() - 100) {
-        doc.addPage();
-        currentY = 40;
+    // =========================================================================
+    // 4. MONTHLY INCOME & EXPENSE STATEMENT
+    // =========================================================================
+    if (m.monthlyStatement && m.monthlyStatement.length > 0) {
+        currentY = drawSectionHeader(
+            currentY,
+            `${secNo++}. Monthly Income & Expense Statement`,
+            `${m.monthlyStatement.length} ${m.monthlyStatement.length === 1 ? 'Month' : 'Months'}`,
+            COLORS.emerald
+        );
+
+        let sumTrips = 0, sumInc = 0, sumDiesel = 0, sumGarage = 0, sumSalary = 0, sumTyre = 0, sumMaint = 0, sumLegal = 0, sumOthers = 0, sumTotExp = 0, sumNetPnl = 0;
+        const monthlyBody = m.monthlyStatement.map(r => {
+            sumTrips += r.tripsCount;
+            sumInc += r.income;
+            sumDiesel += r.Diesel;
+            sumGarage += r.Garage;
+            sumSalary += r.Salary;
+            sumTyre += r.Tyre;
+            sumMaint += r.Maintenance;
+            sumLegal += r.Legal;
+            sumOthers += r.Others;
+            sumTotExp += r.totalExp;
+            sumNetPnl += r.netProfit;
+            return [
+                r.label,
+                r.tripsCount,
+                fmtPdfINR(r.income),
+                fmtPdfINR(r.Diesel),
+                fmtPdfINR(r.Garage),
+                fmtPdfINR(r.Salary),
+                fmtPdfINR(r.Tyre),
+                fmtPdfINR(r.Maintenance),
+                fmtPdfINR(r.Legal),
+                fmtPdfINR(r.Others),
+                fmtPdfINR(r.totalExp),
+                fmtPdfINR(r.netProfit)
+            ];
+        });
+
+        doc.autoTable({
+            ...baseTableOpts,
+            startY: currentY,
+            styles: { ...baseTableOpts.styles, fontSize: 7.2, cellPadding: { top: 4.5, right: 4, bottom: 4.5, left: 4 } },
+            headStyles: { ...baseTableOpts.headStyles, fontSize: 7.2, cellPadding: { top: 5.5, right: 4, bottom: 5.5, left: 4 } },
+            footStyles: { ...baseTableOpts.footStyles, fontSize: 7.2, cellPadding: { top: 5.5, right: 4, bottom: 5.5, left: 4 } },
+            head: [['Month', 'Trips', 'Income', 'Diesel', 'Garage', 'Salary', 'Tyre', 'Maint.', 'Legal', 'Others', 'Total Exp', 'Net P&L']],
+            body: monthlyBody,
+            foot: [[
+                'TOTAL',
+                sumTrips,
+                fmtPdfINR(sumInc),
+                fmtPdfINR(sumDiesel),
+                fmtPdfINR(sumGarage),
+                fmtPdfINR(sumSalary),
+                fmtPdfINR(sumTyre),
+                fmtPdfINR(sumMaint),
+                fmtPdfINR(sumLegal),
+                fmtPdfINR(sumOthers),
+                fmtPdfINR(sumTotExp),
+                fmtPdfINR(sumNetPnl)
+            ]],
+            columnStyles: {
+                0: { fontStyle: 'bold', textColor: COLORS.slate900 },
+                1: { halign: 'center' },
+                2: { halign: 'right', fontStyle: 'bold', textColor: COLORS.emerald },
+                3: { halign: 'right' },
+                4: { halign: 'right' },
+                5: { halign: 'right' },
+                6: { halign: 'right' },
+                7: { halign: 'right' },
+                8: { halign: 'right' },
+                9: { halign: 'right' },
+                10: { halign: 'right', fontStyle: 'bold', textColor: COLORS.rose },
+                11: { halign: 'right', fontStyle: 'bold' }
+            },
+            didParseCell: (data) => {
+                if (data.section === 'body' && data.column.index === 11) {
+                    const raw = String(data.cell.raw || '');
+                    data.cell.styles.textColor = raw.startsWith('-') ? COLORS.rose : COLORS.emerald;
+                }
+                if (data.section === 'foot') {
+                    if (data.column.index === 1) data.cell.styles.halign = 'center';
+                    if (data.column.index >= 2) data.cell.styles.halign = 'right';
+                }
+            }
+        });
+
+        currentY = doc.lastAutoTable.finalY + 20;
     }
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`4. Trip Summary (${m.filteredTrips.length} Trips)`, 36, currentY);
+
+    // =========================================================================
+    // 5. TRIP SUMMARY LEDGER
+    // =========================================================================
+    currentY = drawSectionHeader(
+        currentY,
+        `${secNo++}. Trip Summary Ledger`,
+        `${m.filteredTrips.length} ${m.filteredTrips.length === 1 ? 'Trip' : 'Trips'}`,
+        COLORS.emeraldBright
+    );
 
     const sortedTrips = [...m.filteredTrips].sort((a, b) => {
         const da = parseTransportDate(a.date)?.getTime() || 0;
@@ -2576,35 +3092,56 @@ function exportTransportationPDF() {
         fmtPdfINR(parseFloat(t.amount) || 0),
         t.notes || '-'
     ]);
-    tripBody.push([
-        '', 'TOTAL', `${sortedTrips.length} Trips`, '', '', '', '',
-        m.periodTotalQty.toLocaleString('en-IN', { maximumFractionDigits: 2 }),
-        '',
-        fmtPdfINR(m.periodRevenue),
-        ''
-    ]);
 
     doc.autoTable({
-        startY: currentY + 8,
-        margin: { left: 36, right: 36 },
+        ...baseTableOpts,
+        startY: currentY,
+        styles: { ...baseTableOpts.styles, fontSize: 7.5, cellPadding: { top: 4.5, right: 4.5, bottom: 4.5, left: 4.5 } },
+        headStyles: { ...baseTableOpts.headStyles, fontSize: 7.5, cellPadding: { top: 5.5, right: 4.5, bottom: 5.5, left: 4.5 } },
+        footStyles: { ...baseTableOpts.footStyles, fontSize: 7.5, cellPadding: { top: 5.5, right: 4.5, bottom: 5.5, left: 4.5 } },
         head: [['S.No', 'Date', 'Invoice No', 'Vehicle No', 'Driver', 'From', 'To', 'Qty', 'Per Qty', 'Amount', 'Notes']],
         body: tripBody,
-        headStyles: { fillColor: [18, 36, 26], textColor: [0, 255, 157], fontSize: 8 },
-        bodyStyles: { fontSize: 8 },
-        theme: 'grid'
+        foot: [[
+            '',
+            'TOTAL',
+            `${sortedTrips.length} Trips`,
+            '',
+            '',
+            '',
+            '',
+            m.periodTotalQty.toLocaleString('en-IN', { maximumFractionDigits: 2 }),
+            '',
+            fmtPdfINR(m.periodRevenue),
+            ''
+        ]],
+        columnStyles: {
+            0: { halign: 'center', cellWidth: 30 },
+            1: { halign: 'center', cellWidth: 56 },
+            2: { fontStyle: 'bold', textColor: COLORS.slate900 },
+            3: { fontStyle: 'bold' },
+            7: { halign: 'right' },
+            8: { halign: 'right' },
+            9: { halign: 'right', fontStyle: 'bold', textColor: COLORS.emerald }
+        },
+        didParseCell: (data) => {
+            if (data.section === 'foot' && (data.column.index === 7 || data.column.index === 9)) {
+                data.cell.styles.halign = 'right';
+            }
+        }
     });
 
     currentY = doc.lastAutoTable.finalY + 20;
 
-    // 5. Vehicle Expenses Table
+    // =========================================================================
+    // 6. VEHICLE EXPENSES LEDGER
+    // =========================================================================
     if (m.filteredVehicleExpenses.length > 0) {
-        if (currentY > doc.internal.pageSize.getHeight() - 100) {
-            doc.addPage();
-            currentY = 40;
-        }
-        doc.setFontSize(12);
-        doc.setFont('helvetica', 'bold');
-        doc.text(`5. Vehicle Expenses (${m.filteredVehicleExpenses.length} Entries)`, 36, currentY);
+        currentY = drawSectionHeader(
+            currentY,
+            `${secNo++}. Vehicle Expenses Ledger`,
+            `${m.filteredVehicleExpenses.length} ${m.filteredVehicleExpenses.length === 1 ? 'Entry' : 'Entries'}`,
+            COLORS.amber
+        );
 
         const sortedVehExpPdf = [...m.filteredVehicleExpenses].sort((a, b) => {
             const da = parseTransportDate(a.date)?.getTime() || 0;
@@ -2612,80 +3149,67 @@ function exportTransportationPDF() {
             if (da !== dbTime) return da - dbTime;
             return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
         });
-        const vehExpBody = sortedVehExpPdf.map((v, idx) => [
-            idx + 1,
-            v.date || '-',
-            v.vehicleNo || '-',
-            normalizeVehExpCategory(v.category),
-            v.particulars || '-',
-            v.paymentMode || '-',
-            fmtPdfINR(parseFloat(v.amount) || 0),
-            v.notes || '-'
-        ]);
+
+        let sumVehExpPdf = 0;
+        const vehExpBody = sortedVehExpPdf.map((v, idx) => {
+            const amt = parseFloat(v.amount) || 0;
+            sumVehExpPdf += amt;
+            return [
+                idx + 1,
+                v.date || '-',
+                v.vehicleNo || '-',
+                normalizeVehExpCategory(v.category),
+                v.particulars || '-',
+                v.paymentMode || '-',
+                fmtPdfINR(amt),
+                v.notes || '-'
+            ];
+        });
 
         doc.autoTable({
-            startY: currentY + 8,
-            margin: { left: 36, right: 36 },
+            ...baseTableOpts,
+            startY: currentY,
             head: [['S.No', 'Date', 'Vehicle No', 'Category', 'Particulars', 'Mode', 'Amount', 'Notes']],
             body: vehExpBody,
-            headStyles: { fillColor: [180, 83, 9], textColor: [255, 255, 255], fontSize: 8 },
-            bodyStyles: { fontSize: 8 },
-            theme: 'striped'
+            foot: [[
+                '',
+                'TOTAL',
+                `${sortedVehExpPdf.length} Entries`,
+                '',
+                '',
+                '',
+                fmtPdfINR(sumVehExpPdf),
+                ''
+            ]],
+            columnStyles: {
+                0: { halign: 'center', cellWidth: 32 },
+                1: { halign: 'center', cellWidth: 58 },
+                2: { fontStyle: 'bold', textColor: COLORS.slate900 },
+                3: { fontStyle: 'bold', textColor: COLORS.amber },
+                5: { halign: 'center', cellWidth: 62 },
+                6: { halign: 'right', fontStyle: 'bold', textColor: COLORS.amber }
+            },
+            didParseCell: (data) => {
+                if (data.section === 'foot' && data.column.index === 6) {
+                    data.cell.styles.halign = 'right';
+                }
+            }
         });
 
         currentY = doc.lastAutoTable.finalY + 20;
     }
 
-    // 6. Capital & Business Expenses Table
-    if (m.filteredCapEntries.length > 0) {
-        if (currentY > doc.internal.pageSize.getHeight() - 100) {
-            doc.addPage();
-            currentY = 40;
-        }
-        doc.setFontSize(12);
-        doc.setFont('helvetica', 'bold');
-        doc.text('6. Startup Capital & Business Expense Ledger', 36, currentY);
-
-        const sortedCapPdf = [...m.filteredCapEntries].sort((a, b) => {
-            const da = parseTransportDate(a.date)?.getTime() || 0;
-            const dbTime = parseTransportDate(b.date)?.getTime() || 0;
-            if (da !== dbTime) return da - dbTime;
-            return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
-        });
-        const capBody = sortedCapPdf.map((c, idx) => [
-            idx + 1,
-            c.date || '-',
-            c.entryType || '-',
-            c.partnerName || '-',
-            c.category || '-',
-            c.particulars || '-',
-            c.paymentMode || '-',
-            fmtPdfINR(parseFloat(c.amount) || 0)
-        ]);
-
-        doc.autoTable({
-            startY: currentY + 8,
-            margin: { left: 36, right: 36 },
-            head: [['S.No', 'Date', 'Type', 'Partner', 'Category', 'Particulars', 'Mode', 'Amount']],
-            body: capBody,
-            headStyles: { fillColor: [15, 23, 42], textColor: [56, 189, 248], fontSize: 8.5 },
-            bodyStyles: { fontSize: 8 },
-            theme: 'striped'
-        });
-
-        currentY = doc.lastAutoTable.finalY + 20;
-    }
-
-    // 7. Vehicle Purchase Capital vs Income Comparison
+    // =========================================================================
+    // 7. VEHICLE PURCHASE CAPITAL VS INCOME COMPARISON
+    // =========================================================================
     const capCompPdf = buildVehicleCapitalComparison(m);
     if (capCompPdf.rows.length > 0) {
-        if (currentY > doc.internal.pageSize.getHeight() - 100) {
-            doc.addPage();
-            currentY = 40;
-        }
-        doc.setFontSize(12);
-        doc.setFont('helvetica', 'bold');
-        doc.text('7. Vehicle Purchase Capital vs Income Comparison', 36, currentY);
+        currentY = drawSectionHeader(
+            currentY,
+            `${secNo++}. Vehicle Purchase Capital vs Income Comparison`,
+            `${capCompPdf.rows.length} ${capCompPdf.rows.length === 1 ? 'Vehicle' : 'Vehicles'}`,
+            COLORS.teal
+        );
 
         const capCompBody = capCompPdf.rows.map(r => [
             r.vehicleNo,
@@ -2699,14 +3223,91 @@ function exportTransportationPDF() {
         ]);
 
         doc.autoTable({
-            startY: currentY + 8,
-            margin: { left: 36, right: 36 },
+            ...baseTableOpts,
+            startY: currentY,
             head: [['Vehicle No', 'Trips', 'Purchase Capital', 'Trip Income', 'Vehicle Exp', 'Net Return', 'Recovery %', 'Assessment']],
             body: capCompBody,
-            headStyles: { fillColor: [30, 58, 138], textColor: [255, 255, 255], fontSize: 8.5 },
-            bodyStyles: { fontSize: 8 },
-            theme: 'grid'
+            foot: [[
+                'TOTAL FLEET',
+                m.filteredTrips.length,
+                fmtPdfINR(capCompPdf.totalCapital),
+                fmtPdfINR(capCompPdf.totalIncome),
+                fmtPdfINR(capCompPdf.totalExpense),
+                fmtPdfINR(capCompPdf.totalNet),
+                `${capCompPdf.totalCapital > 0 ? capCompPdf.totalRecoveryPct.toFixed(1) + '%' : '-'}`,
+                ''
+            ]],
+            columnStyles: {
+                0: { fontStyle: 'bold', textColor: COLORS.slate900 },
+                1: { halign: 'center', cellWidth: 44 },
+                2: { halign: 'right', fontStyle: 'bold', textColor: COLORS.blue },
+                3: { halign: 'right', fontStyle: 'bold', textColor: COLORS.emerald },
+                4: { halign: 'right', textColor: COLORS.amber },
+                5: { halign: 'right', fontStyle: 'bold' },
+                6: { halign: 'center', fontStyle: 'bold' },
+                7: { fontStyle: 'bold' }
+            },
+            didParseCell: (data) => {
+                if (data.section === 'body') {
+                    if (data.column.index === 5) {
+                        const raw = String(data.cell.raw || '');
+                        data.cell.styles.textColor = raw.startsWith('-') ? COLORS.rose : COLORS.emerald;
+                    }
+                    if (data.column.index === 7) {
+                        const txt = String(data.cell.raw || '');
+                        if (txt.includes('Recovered') || txt.includes('Strong')) data.cell.styles.textColor = COLORS.emerald;
+                        else if (txt.includes('Loss')) data.cell.styles.textColor = COLORS.rose;
+                        else if (txt.includes('Recovering')) data.cell.styles.textColor = COLORS.amber;
+                        else data.cell.styles.textColor = COLORS.slate500;
+                    }
+                }
+                if (data.section === 'foot') {
+                    if (data.column.index === 1 || data.column.index === 6) data.cell.styles.halign = 'center';
+                    if (data.column.index >= 2 && data.column.index <= 5) data.cell.styles.halign = 'right';
+                }
+            }
         });
+    }
+
+    // =========================================================================
+    // RUNNING CONTINUATION HEADER (PAGES 2+) & EXECUTIVE FOOTER (ALL PAGES)
+    // =========================================================================
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+
+        if (p > 1) {
+            doc.setFillColor(...COLORS.navyDark);
+            doc.rect(0, 0, pageWidth, 26, 'F');
+            doc.setFillColor(...COLORS.emeraldBright);
+            doc.rect(0, 25, pageWidth, 1.5, 'F');
+
+            doc.setTextColor(...COLORS.emeraldMint);
+            doc.setFontSize(7.5);
+            doc.setFont('helvetica', 'bold');
+            doc.text('EQ LEDGER  •  TRANSPORTATION & FLEET OPERATIONS', marginX, 16);
+
+            doc.setTextColor(203, 213, 225);
+            doc.setFontSize(7.5);
+            doc.setFont('helvetica', 'normal');
+            doc.text(`PERIOD: ${periodLabel.toUpperCase()}`, pageWidth - marginX, 16, { align: 'right' });
+        }
+
+        // Bottom Footer Divider & Labels
+        const footY = pageHeight - 24;
+        doc.setDrawColor(...COLORS.slate200);
+        doc.setLineWidth(0.6);
+        doc.line(marginX, footY - 8, pageWidth - marginX, footY - 8);
+
+        doc.setTextColor(...COLORS.slate500);
+        doc.setFontSize(7.2);
+        doc.setFont('helvetica', 'normal');
+        doc.text('EQ LEDGER  •  CONFIDENTIAL FLEET & PARTNERSHIP FINANCIAL REPORT', marginX, footY + 2);
+        doc.text(`Generated: ${genDateStr}`, pageWidth / 2, footY + 2, { align: 'center' });
+
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(...COLORS.slate700);
+        doc.text(`Page ${p} of ${totalPages}`, pageWidth - marginX, footY + 2, { align: 'right' });
     }
 
     const safePeriod = periodLabel.replace(/[^a-zA-Z0-9_-]/g, '_');
